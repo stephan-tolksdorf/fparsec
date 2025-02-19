@@ -7,7 +7,10 @@ on:
 
 jobs:
   build-and-test-low-trust:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
     - uses: actions/checkout@v3
     - name: Setup .NET
@@ -17,7 +20,10 @@ jobs:
     - name: Build Low-Trust version
       run: dotnet build Test/Test-LowTrust.fsproj -c Release-LowTrust -p:Platform=AnyCPU
     - name: Test Low-Trust version
-      run: dotnet run --no-build --project Test/Test-LowTrust.fsproj -c Release-LowTrust -p:Platform=AnyCPU
+      run: dotnet run --no-build --project Test/Test-LowTrust.fsproj -c Release-LowTrust -p:Platform=AnyCPU -f net8.0
+    - name: Test Low-Trust version (.NET Framework)
+      if: runner.os == 'Windows'
+      run: dotnet run --no-build --project Test/Test-LowTrust.fsproj -c Release-LowTrust -p:Platform=AnyCPU -f net48
     - name: Build samples for Low-Trust version
       run: dotnet build FParsec-LowTrust.sln -c Release-LowTrust -p:Platform=AnyCPU
 

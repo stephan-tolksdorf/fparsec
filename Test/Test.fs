@@ -4,9 +4,7 @@
 module FParsec.Test.Test
 
 open System.Runtime.CompilerServices
-#if NETCORE
 open System.Reflection
-#endif
 
 open FParsec
 open FParsec.Error
