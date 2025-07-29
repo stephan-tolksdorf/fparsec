@@ -1,3 +1,9 @@
+### UNMAINTAINED
+
+Sadly, this project has been unmaintained for a couple of years now.
+
+See [XParsec](https://github.com/roboz0r/XParsec) as successor project.
+
 # FParsec
 
 FParsec is a [parser combinator](https://en.wikipedia.org/wiki/Parser_combinator) library for [F#](http://fsharp.org/).
