@@ -588,9 +588,8 @@ let internal regexE pattern error : Parser<string,'u> =
     let regex = new Regex("\\A" + pattern, RegexOptions.Multiline |||
                                            RegexOptions.ExplicitCapture)
     fun stream ->
-        let m = stream.Match(regex)
-        if m.Success then
-            let str = m.Value
+        let str = stream.MatchString(regex)
+        if isNotNull str then
             if findNewlineOrEOSChar str < 0 then
                 if str.Length <> 0 then stream.Skip(str.Length)
                 Reply(str)
@@ -743,9 +742,12 @@ let
                         reply <- p stream
                         if reply.Status <> Ok then reply.Result <- concat4 result1 result2 result3 result4
                         else
-                            let n = 2*(result1.Length + result2.Length + result3.Length + result4.Length) + reply.Result.Length
-                            let sb = new StringBuilder(n)
-                            sb.Append(result1).Append(result2).Append(result3).Append(result4).Append(reply.Result) |> ignore
+                            let mutable chars = CharCollector()
+                            chars.Add(result1)
+                            chars.Add(result2)
+                            chars.Add(result3)
+                            chars.Add(result4)
+                            chars.Add(reply.Result)
                             error <- reply.Error
                             stateTag <- stream.StateTag
                             reply <- p stream
@@ -753,10 +755,10 @@ let
                                 if stateTag = stream.StateTag then
                                     raiseInfiniteLoopException "manyStrings" stream
                                 error <- reply.Error
-                                sb.Append(reply.Result) |> ignore
+                                chars.Add(reply.Result)
                                 stateTag <- stream.StateTag
                                 reply <- p stream
-                            reply.Result <- sb.ToString()
+                            reply.Result <- chars.ToStringAndReleaseBuffer()
             // We assume that the string parser changes the state when it succeeds,
             // so we don't need to merge more than 2 error message lists.
             if stateTag = stream.StateTag then
@@ -821,19 +823,21 @@ let
                         stateTag <- stream.StateTag
                         reply <- p stream
                         if reply.Status = Ok then
-                            let n = 2*(result1.Length + result2.Length + result3.Length + result4.Length) + reply.Result.Length
-                            let sb = new StringBuilder(n)
-                            sb.Append(result1).Append(result2).Append(result3).Append(result4) |> ignore
+                            let mutable chars = CharCollector()
+                            chars.Add(result1)
+                            chars.Add(result2)
+                            chars.Add(result3)
+                            chars.Add(result4)
                             while reply.Status = Ok do
-                                sb.Append(reply.Result) |> ignore
+                                chars.Add(reply.Result)
                                 error0 <- error
                                 stateTag0 <- stateTag
                                 error <- reply.Error
                                 stateTag <- stream.StateTag
                                 reply <- sep stream
-                                if reply.Status <> Ok then result <- sb.ToString()
+                                if reply.Status <> Ok then result <- chars.ToStringAndReleaseBuffer()
                                 else
-                                    sb.Append(reply.Result) |> ignore
+                                    chars.Add(reply.Result)
                                     if stateTag0 = stream.StateTag then
                                         raiseInfiniteLoopException "stringsSepBy" stream
                                     error0 <- error
@@ -969,12 +973,14 @@ type NumberLiteral(string, info, suffixChar1, suffixChar2, suffixChar3, suffixCh
     override t.GetHashCode() =
         if isNotNull string then string.GetHashCode() else 0
 
-let numberLiteralE (opt: NumberLiteralOptions) (errorInCaseNoLiteralFound: ErrorMessageList) (stream: CharStream<'u>) =
+/// Skips over a number literal, but not over its suffix chars. Returns the flags that describe the literal.
+/// If there is no valid literal, NLF.None is returned and the error messages are assigned to `error`.
+let internal skipNumberLiteral (opt: NumberLiteralOptions) (errorInCaseNoLiteralFound: ErrorMessageList) (stream: CharStream<'u>) (error: ErrorMessageList byref) =
     let index0 = stream.IndexToken
     let stateTag = stream.StateTag
     let mutable c = stream.Peek()
-    let mutable error = NoErrorMessages
     let mutable flags = NLF.None
+    error <- NoErrorMessages
 
     if c = '-' && (opt &&& NLO.AllowMinusSign) <> NLO.None then
         flags <- NLF.HasMinusSign
@@ -1080,37 +1086,8 @@ let numberLiteralE (opt: NumberLiteralOptions) (errorInCaseNoLiteralFound: Error
                 flags <- flags ||| (NLF.IsDecimal ||| NLF.HasIntegerPart)
                 c <- c1
 
-        if isNull error then
-            if (opt &&& NLO.AllowSuffix) = NLO.None  || not (isAsciiLetter c) then
-                let str = stream.ReadFrom(index0)
-                Reply(NumberLiteral(str, flags, EOS, EOS, EOS, EOS))
-            else
-                let mutable str = if (opt &&& NLO.IncludeSuffixCharsInString) <> NLO.None then null
-                                  else stream.ReadFrom(index0)
-                let mutable nSuffix = 1
-                let mutable s1 = c
-                let mutable s2 = EOS
-                let mutable s3 = EOS
-                let mutable s4 = EOS
-                c <- stream.SkipAndPeek()
-                if isAsciiLetter c then
-                    nSuffix <- 2
-                    s2 <- c
-                    c <- stream.SkipAndPeek()
-                    if isAsciiLetter c then
-                        nSuffix <- 3
-                        s3 <- c
-                        c <- stream.SkipAndPeek()
-                        if isAsciiLetter c then
-                            nSuffix <- 4
-                            s4 <- c
-                            c <- stream.SkipAndPeek()
-                flags <- flags ||| (enum) nSuffix
-                if (opt &&& NLO.IncludeSuffixCharsInString) <> NLO.None then
-                    str <- stream.ReadFrom(index0)
-                Reply(NumberLiteral(str, flags, s1, s2, s3, s4))
-        else
-            Reply(Error, error)
+        if isNull error then flags
+        else NLF.None
     else
        let cc = int c ||| int ' '
        if
@@ -1125,39 +1102,87 @@ let numberLiteralE (opt: NumberLiteralOptions) (errorInCaseNoLiteralFound: Error
                                                     true)
            else false
        then
-           let str = stream.ReadFrom(index0)
-           Reply(NumberLiteral(str, flags, EOS, EOS, EOS, EOS))
+           flags
        else
            if flags &&& (NLF.HasMinusSign |||  NLF.HasPlusSign) <> NLF.None then
               stream.Seek(index0)
               stream.StateTag <- stateTag
-           Reply(Error, errorInCaseNoLiteralFound)
+           error <- errorInCaseNoLiteralFound
+           NLF.None
+
+let numberLiteralE (opt: NumberLiteralOptions) (errorInCaseNoLiteralFound: ErrorMessageList) (stream: CharStream<'u>) =
+    let index0 = stream.IndexToken
+    let mutable error = NoErrorMessages
+    let mutable flags = skipNumberLiteral opt errorInCaseNoLiteralFound stream &error
+    if flags <> NLF.None then
+        let mutable c = stream.Peek()
+        if   (opt &&& NLO.AllowSuffix) = NLO.None || not (isAsciiLetter c)
+          || (flags &&& (NLF.IsInfinity ||| NLF.IsNaN)) <> NLF.None
+        then
+            let str = stream.ReadFrom(index0)
+            Reply(NumberLiteral(str, flags, EOS, EOS, EOS, EOS))
+        else
+            let mutable str = if (opt &&& NLO.IncludeSuffixCharsInString) <> NLO.None then null
+                              else stream.ReadFrom(index0)
+            let mutable nSuffix = 1
+            let mutable s1 = c
+            let mutable s2 = EOS
+            let mutable s3 = EOS
+            let mutable s4 = EOS
+            c <- stream.SkipAndPeek()
+            if isAsciiLetter c then
+                nSuffix <- 2
+                s2 <- c
+                c <- stream.SkipAndPeek()
+                if isAsciiLetter c then
+                    nSuffix <- 3
+                    s3 <- c
+                    c <- stream.SkipAndPeek()
+                    if isAsciiLetter c then
+                        nSuffix <- 4
+                        s4 <- c
+                        c <- stream.SkipAndPeek()
+            flags <- flags ||| (enum) nSuffix
+            if (opt &&& NLO.IncludeSuffixCharsInString) <> NLO.None then
+                str <- stream.ReadFrom(index0)
+            Reply(NumberLiteral(str, flags, s1, s2, s3, s4))
+    else
+        Reply(Error, error)
 
 let numberLiteral opt label = numberLiteralE opt (expected label)
 
 let pfloat : Parser<float,'u> =
     fun stream ->
-        let reply = numberLiteralE NLO.DefaultFloat Errors.ExpectedFloatingPointNumber stream
-        if reply.Status = Ok then
-            let nl = reply.Result
+        let index0 = stream.IndexToken
+        let mutable error = NoErrorMessages
+        let flags = skipNumberLiteral NLO.DefaultFloat Errors.ExpectedFloatingPointNumber stream &error
+        if flags <> NLF.None then
+            let infinity = if (flags &&& NLF.HasMinusSign) <> NLF.None then System.Double.NegativeInfinity
+                           else System.Double.PositiveInfinity
             try
-                let d = if nl.IsDecimal then
-                            System.Double.Parse(nl.String, System.Globalization.CultureInfo.InvariantCulture)
-                        elif nl.IsHexadecimal then
-                            floatOfHexString nl.String
-                        elif nl.IsInfinity then
-                            if nl.HasMinusSign then System.Double.NegativeInfinity else System.Double.PositiveInfinity
+                let d = if (flags &&& NLF.IsDecimal) <> NLF.None then
+                        #if NETSTANDARD2_0
+                            System.Double.Parse(stream.ReadFrom(index0), System.Globalization.CultureInfo.InvariantCulture)
+                        #else
+                            System.Double.Parse(stream.PeekFrom(index0),
+                                                System.Globalization.NumberStyles.Float ||| System.Globalization.NumberStyles.AllowThousands,
+                                                System.Globalization.CultureInfo.InvariantCulture)
+                        #endif
+                        elif (flags &&& NLF.IsHexadecimal) <> NLF.None then
+                            floatOfHexString (stream.ReadFrom(index0))
+                        elif (flags &&& NLF.IsInfinity) <> NLF.None then
+                            infinity
                         else
                             System.Double.NaN
                 Reply(d)
-            with 
+            with
             | :? System.OverflowException ->
-                Reply(if nl.HasMinusSign then System.Double.NegativeInfinity else System.Double.PositiveInfinity)
+                Reply(infinity)
             | :? System.FormatException ->
-                stream.Skip(-nl.String.Length)
+                stream.Skip(-stream.ReadFrom(index0).Length)
                 Reply(FatalError, messageError "The floating-point number has an invalid format (this error is unexpected, please report this error message to fparsec@quanttec.com).")
         else
-            Reply(reply.Status, reply.Error)
+            Reply(Error, error)
 
 let internal parseUInt64 (c0: char) (stream: CharStream<'u>) (status: ReplyStatus byref) (error: ErrorMessageList byref) =
     Debug.Assert(isDigit c0 && (status = Ok))

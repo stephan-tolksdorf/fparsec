@@ -397,6 +397,12 @@ public class CharStream : IDisposable {
         return ReadFrom(idx);
     }
 
+    /// <summary>Like ReadFrom, but doesn't copy the chars. The span is only valid until the stream is used again.</summary>
+    internal ReadOnlySpan<char> PeekFrom(CharStreamIndexToken indexToken) {
+        int idx0 = indexToken.Idx;
+        return String.AsSpan(idx0, (Idx >= 0 ? Idx : IndexEnd) - idx0);
+    }
+
     internal string ReadFrom(int idx0) {
         if (idx0 >= 0) {
             Debug.Assert(idx0 >= IndexBegin && idx0 < IndexEnd);
@@ -786,6 +792,20 @@ public class CharStream : IDisposable {
     public Match Match(Regex regex) {
         if (Idx >= 0) return regex.Match(String, Idx, IndexEnd - Idx);
         return regex.Match("");
+    }
+
+    /// <summary>Returns the string matched by the regular expression, or null if there is no match.</summary>
+    internal string MatchString(Regex regex) {
+    #if NET8_0_OR_GREATER
+        // Unlike the Match method, the enumerator doesn't allocate a Match object.
+        int idx = Idx >= 0 ? Idx : IndexEnd;
+        foreach (var match in regex.EnumerateMatches(String.AsSpan(idx, IndexEnd - idx)))
+            return String.Substring(idx + match.Index, match.Length);
+        return null;
+    #else
+        var match = Match(regex);
+        return match.Success ? match.Value : null;
+    #endif
     }
 
     public bool SkipWhitespace() {
