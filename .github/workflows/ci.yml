@@ -5,37 +5,58 @@ on:
     branches: [master]
   pull_request:
 
+env:
+  # lets the tests that were built for .NET 10 also run on .NET 11
+  DOTNET_VERSIONS: |
+    10.0.x
+    11.0.x
+
 jobs:
   build-and-test-low-trust:
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        include:
+          - { os: ubuntu-latest, framework: net10.0 }
+          - { os: ubuntu-latest, framework: net10.0, fparsec: netstandard2.1 }
+          - { os: ubuntu-latest, framework: net10.0, fparsec: netstandard2.0 }
+          - { os: windows-latest, framework: net10.0 }
+          - { os: windows-latest, framework: net48 }
     runs-on: ${{ matrix.os }}
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v7
     - name: Setup .NET
-      uses: actions/setup-dotnet@v3
+      uses: actions/setup-dotnet@v6
       with:
-        global-json-file: global.json
+        dotnet-version: ${{ env.DOTNET_VERSIONS }}
     - name: Build Low-Trust version
-      run: dotnet build Test/Test-LowTrust.fsproj -c Release-LowTrust -p:Platform=AnyCPU
+      run: dotnet build Test/Test-LowTrust.fsproj -c Release-LowTrust -p:Platform=AnyCPU -p:FParsecTargetFramework=${{ matrix.fparsec }} -f ${{ matrix.framework }}
     - name: Test Low-Trust version
-      run: dotnet run --no-build --project Test/Test-LowTrust.fsproj -c Release-LowTrust -p:Platform=AnyCPU -f net10.0
-    - name: Test Low-Trust version (.NET Framework)
-      if: runner.os == 'Windows'
-      run: dotnet run --no-build --project Test/Test-LowTrust.fsproj -c Release-LowTrust -p:Platform=AnyCPU -f net48
+      run: dotnet run --no-build --project Test/Test-LowTrust.fsproj -c Release-LowTrust -p:Platform=AnyCPU -f ${{ matrix.framework }}
+    - name: Test Low-Trust version on .NET 11
+      if: matrix.framework == 'net10.0'
+      env:
+        DOTNET_ROLL_FORWARD: LatestMajor
+      run: dotnet run --no-build --project Test/Test-LowTrust.fsproj -c Release-LowTrust -p:Platform=AnyCPU -f ${{ matrix.framework }}
     - name: Build samples for Low-Trust version
+      if: matrix.framework == 'net10.0' && !matrix.fparsec
       run: dotnet build FParsec-LowTrust.sln -c Release-LowTrust -p:Platform=AnyCPU
 
   build-and-test-non-low-trust:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v7
     - name: Setup .NET
-      uses: actions/setup-dotnet@v3
+      uses: actions/setup-dotnet@v6
+      with:
+        dotnet-version: ${{ env.DOTNET_VERSIONS }}
     - name: Build non-Low-Trust version
       run: dotnet build Test/Test.fsproj -c Release -p:Platform=AnyCPU
     - name: Test non-Low-Trust version
+      run: dotnet run --no-build --project Test/Test.fsproj -c Release -p:Platform=AnyCPU
+    - name: Test non-Low-Trust version on .NET 11
+      env:
+        DOTNET_ROLL_FORWARD: LatestMajor
       run: dotnet run --no-build --project Test/Test.fsproj -c Release -p:Platform=AnyCPU
     - name: Build samples for non-Low-Trust version
       run: dotnet build FParsec.sln -c Release -p:Platform=AnyCPU

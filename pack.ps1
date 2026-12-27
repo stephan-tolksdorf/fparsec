@@ -13,8 +13,11 @@ $ErrorActionPreference = 'Stop'
 
 $configSuffices = $('-LowTrust') # The non-LowTrust version currently doesn't pass the tests.
 
-$testTargetFrameworks = @{''          = $('net10.0')
-                          '-LowTrust' = $('net10.0')}
+$testTargetFrameworks = @{''          = @('net10.0')
+                          '-LowTrust' = @('net10.0')}
+if ($IsWindows -ne $false) { # $IsWindows is not defined in Windows PowerShell
+    $testTargetFrameworks['-LowTrust'] += 'net48'
+}
 
 function invoke([string] $cmd) {
     echo ''
@@ -38,6 +41,6 @@ foreach ($configSuffix in $configSuffices) {
     invoke "dotnet pack FParsec/FParsec$configSuffix.fsproj $props -o ""$pwd\nupkgs"""
     invoke "dotnet build Test/Test$configSuffix.fsproj $props -v n"
     foreach ($tf in $testTargetFrameworks[$configSuffix]) {
-        invoke "dotnet run --no-build --project Test/Test$configSuffix.fsproj $props"
+        invoke "dotnet run --no-build --project Test/Test$configSuffix.fsproj $props -f $tf"
     }
 }
