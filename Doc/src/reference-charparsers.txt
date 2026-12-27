@@ -233,7 +233,7 @@ For example, `anyOf ". \t\n"` will parse any of the chars `'.'`, `' '`, `'\t'` o
 
 `anyOf chars` is defined as `satisfy (isAnyOf chars)`.
 
-For performance critical parsers it might be worth replacing instances of `anyOf` in loops with a `manySatisfy`-based parser. For example, `manyChars (anyOf ". \t\n")` could be replaced with `manySatisfy (function '.'|' '|'\t'|'\n' -> true | _ -> false)`.
+For performance critical parsers it might be worth replacing instances of `anyOf` in loops with a `manySatisfy`-based parser. For example, `manyChars (anyOf ". \t\n")` could be replaced with `manySatisfy (function '.'|' '|'\t'|'\n' -> true | _ -> false)` or with `manySatisfy (isAnyOf ". \t\n")`. The latter is usually faster for long char sequences, see the documentation for `isAnyOf`.
 
 This function is affected by the `USE_STATIC_MAPPING_FOR_IS_ANY_OF` compilation option.
 ]
@@ -256,7 +256,7 @@ For example, `noneOf ". \t\n"` will parse any char other than `'.'`, `' '`, `'\t
 
 `noneOf chars` is defined as `satisfy (isNoneOf chars)`.
 
-For performance critical parsers it might be worth replacing instances of `noneOf` in loops with a `manySatisfy`-based parser. For example, `manyChars (noneOf ". \t\n")` could be replaced with `manySatisfy (function '.'|' '|'\t'|'\n' -> false | _ -> true)`.
+For performance critical parsers it might be worth replacing instances of `noneOf` in loops with a `manySatisfy`-based parser. For example, `manyChars (noneOf ". \t\n")` could be replaced with `manySatisfy (function '.'|' '|'\t'|'\n' -> false | _ -> true)` or with `manySatisfy (isNoneOf ". \t\n")`. The latter is usually faster for long char sequences, see the documentation for `isAnyOf`.
 
 This function is affected by the `USE_STATIC_MAPPING_FOR_IS_ANY_OF` compilation option.
 ]
@@ -322,21 +322,25 @@ val @octal@: Parser<char,'u>``]
 ``]
 
 [``
-val @isAnyOf@:  seq<char> ->  (char -> bool)
+val @isAnyOf@:  #seq<char> -> (char -> bool)
 ``]
 [`isAnyOf chars` returns a predicate function. When this predicate function is applied to a char, it returns `true` if and only if the char is contained in the char sequence `chars`.
 
 For example, the function `isAnyOf ".,;"` returns `true` when applied to the chars `'.'`, `','` or `';'`, and `false` for all other chars.
 
+If you directly pass a predicate function returned by `isAnyOf` or `isNoneOf` to a parser like `manySatisfy`, the @Low-Trust version@ of FParsec uses the vectorized search methods of .NET 8 and later versions to find the end of the parsed char sequence. For sequences with more than a few chars this is faster than calling a predicate function for every char, and for long sequences it is many times faster. This optimization is not possible if the predicate function is only called by another function, as in `manySatisfy (fun c -> isAnyOf ".,;" c)`.
+
 This function is affected by the `USE_STATIC_MAPPING_FOR_IS_ANY_OF` compilation option.
 ]
 
 [``
-val @isNoneOf@: seq<char> ->  (char -> bool)
+val @isNoneOf@: #seq<char> -> (char -> bool)
 ``]
 [`isNoneOf chars` returns a predicate function. When this predicate function is applied to a char, it returns `true` if and only if the char is not contained in char sequence `chars`.
 
 For example, the function `isNoneOf ".,;"` returns `false` when applied to the chars `'.'`, `','` or `';'`, and `true` for all other chars.
+
+Parsers like `manySatisfy` can parse long char sequences particularly fast if you directly pass them the returned predicate function, see the documentation for `isAnyOf`.
 
 This function is affected by the `USE_STATIC_MAPPING_FOR_IS_ANY_OF` compilation option.
 ]

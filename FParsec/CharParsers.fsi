@@ -171,10 +171,30 @@ val octal: Parser<char,'u>
 
 /// `isAnyOf str` returns a predicate function.
 /// When this predicate function is applied to a char, it returns `true` if and only if the char is contained in `str`.
+/// Is hidden by `CharSetPredicates.isAnyOf`.
 val isAnyOf: seq<char> -> (char -> bool)
 /// `isNoneOf str` returns a predicate function.
 /// When this predicate function is applied to a char, it returns `true` if and only if the char is not contained in `str`.
+/// Is hidden by `CharSetPredicates.isNoneOf`.
 val isNoneOf: seq<char> -> (char -> bool)
+
+/// The functions in this module replace the functions with the same names in the CharParsers module, which only
+/// still exist because already compiled programs may refer to them.
+[<AutoOpen>]
+module CharSetPredicates =
+    /// `isAnyOf str` returns a predicate function.
+    /// When this predicate function is applied to a char, it returns `true` if and only if the char is contained in `str`.
+    ///
+    /// Parsers like `manySatisfy` parse long sequences much faster if they are called with this
+    /// predicate function itself and not with another function that calls it.
+    val isAnyOf: #seq<char> -> (char -> bool)
+    /// `isNoneOf str` returns a predicate function.
+    /// When this predicate function is applied to a char, it returns `true` if and only if the char is not contained in `str`.
+    ///
+    /// Parsers like `manySatisfy` parse long sequences much faster if they are called with this
+    /// predicate function itself and not with another function that calls it.
+    val isNoneOf: #seq<char> -> (char -> bool)
+
 /// Returns `true` for any char in the range 'A' - 'Z' and `false` for all other chars.
 val inline isAsciiUpper:    char -> bool
 /// Returns `true` for any char in the range 'a' - 'z' and `false` for all other chars.

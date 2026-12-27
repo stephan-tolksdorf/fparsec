@@ -1540,6 +1540,7 @@ In particular:
 - Parse whitespace with the built-in whitespace parsers.
 - Parse numbers with the built-in number parsers.
 - Prefer to parse strings with the `many[1]Satisfy[2][L]` parsers.
+- If these strings often have more than a few chars and the set of allowed or disallowed chars is fixed, directly pass the predicate function returned by `isAnyOf` or `isNoneOf` to these parsers, as in `manySatisfy (isNoneOf "<&")`.
 - Consider parsing unicode identifiers with the `identifier` parser.
 ]
 
