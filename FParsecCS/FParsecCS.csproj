@@ -5,5 +5,10 @@
   </PropertyGroup>
 
   <Import Project="FParsecCS.targets" />
+
+  <PropertyGroup>
+    <!-- Cloning.cs is based on the serialization attributes and interfaces, which are obsolete since .NET 8. -->
+    <NoWarn>$(NoWarn);SYSLIB0050</NoWarn>
+  </PropertyGroup>
   
 </Project>
