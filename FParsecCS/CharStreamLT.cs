@@ -1162,6 +1162,10 @@ ReturnFalse:
         string str = String;
         int idx = Idx;
         int end = GetIndexAfterMaxChars(idx, maxCharsOrNewlines);
+    #if NET8_0_OR_GREATER
+        if (f.GetType() == typeof(CharSetPredicate) && (object)f1 == (object)f && end == IndexEnd)
+            return FindEndOfCharsOrNewlinesWhile((CharSetPredicate)f, ref newlines);
+    #endif
         // The code for the first char or newline is duplicated, because the JIT can then optimize the calls of f1 and f separately.
         if (idx < end) {
             char c = str[idx];
@@ -1189,6 +1193,15 @@ ReturnFalse:
         }
         return idx;
     }
+
+#if NET8_0_OR_GREATER
+    private int FindEndOfCharsOrNewlinesWhile(CharSetPredicate f, ref Newlines newlines) {
+        int idx = Idx;
+        int end = idx + f.CountAcceptedChars(String.AsSpan(idx, IndexEnd - idx));
+        if (f.AcceptsNewlines) CountNewlines(idx, end, ref newlines);
+        return end;
+    }
+#endif
 
     public int SkipCharsOrNewlinesWhile(Microsoft.FSharp.Core.FSharpFunc<char,bool> f) {
         return SkipCharsOrNewlinesWhile(f, f, 0, Int32.MaxValue);

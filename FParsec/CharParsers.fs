@@ -250,31 +250,23 @@ let private charsToString (chars: seq<char>) =
     | :? string as str -> str
     | _ -> new string(Array.ofSeq chars)
 
-let isAnyOf (chars: seq<char>) =
-#if LOW_TRUST
-    let cs = new CharSet(charsToString chars)
-    fun c -> cs.Contains(c)
+let private charSetPredicate (chars: string) (isNoneOf: bool) : char -> bool =
+#if USE_STATIC_MAPPING_FOR_IS_ANY_OF
+    StaticMapping.createStaticCharIndicatorFunction isNoneOf chars
 #else
-    #if USE_STATIC_MAPPING_FOR_IS_ANY_OF
-         StaticMapping.createStaticCharIndicatorFunction false chars
-    #else
-        let cs = new CharSet(charsToString chars)
-        fun c -> cs.Contains(c)
-    #endif
+    CharSetPredicate(chars, isNoneOf).AsFSharpFunc
 #endif
 
-let isNoneOf (chars: seq<char>) =
-#if LOW_TRUST
-    let cs = new CharSet(charsToString chars)
-    fun c -> not (cs.Contains(c))
-#else
-    #if USE_STATIC_MAPPING_FOR_IS_ANY_OF
-        StaticMapping.createStaticCharIndicatorFunction true chars
-    #else
-        let cs = new CharSet(charsToString chars)
-        fun c -> not (cs.Contains(c))
-    #endif
-#endif
+let isAnyOf  (chars: seq<char>) = charSetPredicate (charsToString chars) false
+let isNoneOf (chars: seq<char>) = charSetPredicate (charsToString chars) true
+
+[<AutoOpen>]
+module CharSetPredicates =
+    // If the type of the argument was `seq<char>`, the F# compiler would wrap the returned function in a closure
+    // whenever `isAnyOf` or `isNoneOf` is applied to an argument of another type, e.g. to a string. This
+    // would make the predicate slower and would hide the CharSetPredicate from the CharStream methods.
+    let isAnyOf  (chars: #seq<char>) = charSetPredicate (charsToString chars) false
+    let isNoneOf (chars: #seq<char>) = charSetPredicate (charsToString chars) true
 
 let anyOf (chars: seq<char>) =
     let str = charsToString chars

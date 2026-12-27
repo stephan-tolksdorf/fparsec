@@ -90,6 +90,28 @@ let testAnyNoneOf() =
     skipNoneOf "1" |> RError "1" 0 (Errors.ExpectedAnyCharNotIn("1"))
     skipNoneOf "1" |> ROk "2" 1 ()
 
+let testIsAnyOf() =
+    for chars in [ ""; "1"; "12"; "\n"; "\r"; "1\r\n\uffff"; "abcdefghijklmnop\u0085\u2028" ] do
+        let isAny, isNone = isAnyOf chars, isNoneOf chars
+        for i in 0 .. 0xffff do
+            let c = char i
+            let isContained = chars.IndexOf(c) >= 0
+            isAny c |> Equal isContained
+            isNone c |> Equal (not isContained)
+    // other sequences of chars
+    isAnyOf ['1'; '2'] '2' |> True
+    isNoneOf (Set.ofList ['1'; '2']) '2' |> False
+#if LOW_TRUST
+    // The CharStream methods only recognize a CharSetPredicate if the F# compiler doesn't wrap it in another function.
+    (box (isAnyOf "1")).GetType()  |> Equal typeof<CharSetPredicate>
+    (box (isNoneOf "1")).GetType() |> Equal typeof<CharSetPredicate>
+#endif
+    // newlines are normalized before they are passed to the predicate
+    manySatisfy (isAnyOf "1\n")  |> ROkNL "1\r\n\r1\n2\n" 6 "1\n\n1\n"
+    manySatisfy (isAnyOf "1\r")  |> ROk   "11\r\n" 2 "11"
+    manySatisfy (isNoneOf "1\n") |> ROk   "22\r\n" 2 "22"
+    manySatisfy (isNoneOf "1\r") |> ROkNL "2\r\n\r2\n1" 6 "2\n\n2\n"
+
 //#nowarn "44" // "This construct is deprecated."
 
 let testSpecialCharParsers() =
@@ -1311,6 +1333,7 @@ let testUserStateParsers() =
 let run() =
     testCharParsers()
     testAnyNoneOf()
+    testIsAnyOf()
     testSpecialCharParsers()
     testStringParsers()
     testIdentifier()
