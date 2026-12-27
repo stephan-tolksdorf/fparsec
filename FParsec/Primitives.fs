@@ -869,26 +869,45 @@ type Inline =
             else
                 Reply(endReply.Status, endReply.Error)
 
-let many      p = Inline.Many((fun x -> [x]), (fun xs x -> x::xs), List.rev, p, resultForEmptySequence = fun () -> [])
-let many1     p = Inline.Many((fun x -> [x]), (fun xs x -> x::xs), List.rev, p)
+#if NET
+// In FSharp.Core 6 or later we can append elements to a list while we construct it.
+let inline listWith x =
+    let mutable xs = Microsoft.FSharp.Core.CompilerServices.ListCollector<_>()
+    xs.Add(x)
+    xs
+let inline appendTo (xs: Microsoft.FSharp.Core.CompilerServices.ListCollector<_>) x =
+    let mutable xs = xs
+    xs.Add(x)
+    xs
+let inline toList (xs: Microsoft.FSharp.Core.CompilerServices.ListCollector<_>) =
+    let mutable xs = xs
+    xs.Close()
+#else
+let inline listWith x = [x]
+let inline appendTo xs x = x::xs
+let inline toList xs = List.rev xs
+#endif
+
+let many      p = Inline.Many((fun x -> listWith x), (fun xs x -> appendTo xs x), (fun xs -> toList xs), p, resultForEmptySequence = fun () -> [])
+let many1     p = Inline.Many((fun x -> listWith x), (fun xs x -> appendTo xs x), (fun xs -> toList xs), p)
 
 let skipMany  p = Inline.Many((fun _ -> ()), (fun _ _ -> ()), (fun xs -> xs), p, resultForEmptySequence = fun () -> ())
 let skipMany1 p = Inline.Many((fun _ -> ()), (fun _ _ -> ()), (fun xs -> xs), p)
 
-let sepBy         p sep = Inline.SepBy((fun x -> [x]), (fun xs _ x -> x::xs), List.rev,       p, sep, resultForEmptySequence = fun () -> [])
-let sepBy1        p sep = Inline.SepBy((fun x -> [x]), (fun xs _ x -> x::xs), List.rev,       p, sep)
+let sepBy         p sep = Inline.SepBy((fun x -> listWith x), (fun xs _ x -> appendTo xs x), (fun xs -> toList xs), p, sep, resultForEmptySequence = fun () -> [])
+let sepBy1        p sep = Inline.SepBy((fun x -> listWith x), (fun xs _ x -> appendTo xs x), (fun xs -> toList xs), p, sep)
 
 let skipSepBy     p sep = Inline.SepBy((fun _ -> ()),  (fun _ _ _ -> ()),     (fun xs -> xs), p, sep, resultForEmptySequence = fun () -> ())
 let skipSepBy1    p sep = Inline.SepBy((fun _ -> ()),  (fun _ _ _ -> ()),     (fun xs -> xs), p, sep)
 
-let sepEndBy      p sep = Inline.SepBy((fun x -> [x]), (fun xs _ x -> x::xs), List.rev,       p, sep, separatorMayEndSequence = true, resultForEmptySequence = fun () -> [])
-let sepEndBy1     p sep = Inline.SepBy((fun x -> [x]), (fun xs _ x -> x::xs), List.rev,       p, sep, separatorMayEndSequence = true)
+let sepEndBy      p sep = Inline.SepBy((fun x -> listWith x), (fun xs _ x -> appendTo xs x), (fun xs -> toList xs), p, sep, separatorMayEndSequence = true, resultForEmptySequence = fun () -> [])
+let sepEndBy1     p sep = Inline.SepBy((fun x -> listWith x), (fun xs _ x -> appendTo xs x), (fun xs -> toList xs), p, sep, separatorMayEndSequence = true)
 
 let skipSepEndBy  p sep = Inline.SepBy((fun _ -> ()),  (fun _ _ _ -> ()),     (fun xs -> xs), p, sep, separatorMayEndSequence = true, resultForEmptySequence = fun () -> ())
 let skipSepEndBy1 p sep = Inline.SepBy((fun _ -> ()),  (fun _ _ _ -> ()),     (fun xs -> xs), p, sep, separatorMayEndSequence = true)
 
-let manyTill       p endp = Inline.ManyTill((fun x -> [x]), (fun xs x -> x::xs), (fun xs _ -> List.rev xs), p, endp, resultForEmptySequence = fun _ -> [])
-let many1Till      p endp = Inline.ManyTill((fun x -> [x]), (fun xs x -> x::xs), (fun xs _ -> List.rev xs), p, endp)
+let manyTill       p endp = Inline.ManyTill((fun x -> listWith x), (fun xs x -> appendTo xs x), (fun xs _ -> toList xs), p, endp, resultForEmptySequence = fun _ -> [])
+let many1Till      p endp = Inline.ManyTill((fun x -> listWith x), (fun xs x -> appendTo xs x), (fun xs _ -> toList xs), p, endp)
 
 let skipManyTill   p endp = Inline.ManyTill((fun _ -> ()),  (fun _ _ -> ()),     (fun _ _ -> ()), p, endp, resultForEmptySequence = fun _ -> ())
 let skipMany1Till  p endp = Inline.ManyTill((fun _ -> ()),  (fun _ _ -> ()),     (fun _ _ -> ()), p, endp)
