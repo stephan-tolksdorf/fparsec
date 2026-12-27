@@ -11,6 +11,12 @@
     <DefineConstants>$(DefineConstants);AGGRESSIVE_INLINING</DefineConstants>
   </PropertyGroup>
 
+  <!-- The minimum FSharp.Core version. ListCollector requires version 6. -->
+  <PropertyGroup>
+    <FSharpCoreVersion>6.0.7</FSharpCoreVersion>
+    <FSharpCoreVersion Condition="$(TargetFramework.StartsWith('netstandard'))">4.3.4</FSharpCoreVersion>
+  </PropertyGroup>
+
   <PropertyGroup Condition="'$(FParsecNuGet)' == 'true'">
     <PackageLicenseFile>LICENSE.txt</PackageLicenseFile>
   </PropertyGroup>

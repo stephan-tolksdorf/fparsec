@@ -47,7 +47,7 @@ The Big Data Edition is currently unsupported on modern .NET. We recommend the F
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Update="FSharp.Core" Version="4.3.4" />
+    <PackageReference Update="FSharp.Core" Version="$(FSharpCoreVersion)" />
   </ItemGroup>
 
   <!-- HACK that makes msbuild include the FParsecCS project output in the  
