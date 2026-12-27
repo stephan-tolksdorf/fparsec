@@ -3,7 +3,7 @@
   <PropertyGroup>
     <AssemblyName>Calculator</AssemblyName>
     <RootNamespace>Calculator</RootNamespace>
-    <TargetFramework>net6</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
 
   <Import Project="Calculator.targets" />

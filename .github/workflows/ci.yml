@@ -20,7 +20,7 @@ jobs:
     - name: Build Low-Trust version
       run: dotnet build Test/Test-LowTrust.fsproj -c Release-LowTrust -p:Platform=AnyCPU
     - name: Test Low-Trust version
-      run: dotnet run --no-build --project Test/Test-LowTrust.fsproj -c Release-LowTrust -p:Platform=AnyCPU -f net8.0
+      run: dotnet run --no-build --project Test/Test-LowTrust.fsproj -c Release-LowTrust -p:Platform=AnyCPU -f net10.0
     - name: Test Low-Trust version (.NET Framework)
       if: runner.os == 'Windows'
       run: dotnet run --no-build --project Test/Test-LowTrust.fsproj -c Release-LowTrust -p:Platform=AnyCPU -f net48
