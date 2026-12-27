@@ -1,0 +1,18 @@
+<Project>
+
+  <Import Project="..\Directory.Build.props" />
+
+  <!--
+    The FParsec build that the benchmarks run against:
+      local           the Low-Trust edition from this checkout (default)
+      local-bigdata   the Big Data edition from this checkout
+      anything else   that version of the FParsec NuGet package, e.g. 2.0.0-beta2
+  -->
+  <PropertyGroup>
+    <FParsecVersion Condition="'$(FParsecVersion)' == ''">local</FParsecVersion>
+    <!-- every version gets its own folders, otherwise the restore results of the versions would overwrite each other -->
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)obj\$(FParsecVersion)\</BaseIntermediateOutputPath>
+    <BaseOutputPath>$(MSBuildThisFileDirectory)bin\$(FParsecVersion)\</BaseOutputPath>
+  </PropertyGroup>
+
+</Project>
