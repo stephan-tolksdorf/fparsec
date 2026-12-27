@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>FParsec.Benchmarks</AssemblyName>
+    <RootNamespace>FParsec.Benchmarks</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <!-- the linked samples still use := -->
+    <NoWarn>$(NoWarn);3370</NoWarn>
+    <EnableDefaultItems>false</EnableDefaultItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Inputs.fs" />
+    <Compile Include="..\Samples\JSON\ast.fs" Link="Grammars\Json.Ast.fs" />
+    <Compile Include="..\Samples\JSON\parser.fs" Link="Grammars\Json.Parser.fs" />
+    <Compile Include="Grammars\Script.fs" />
+    <Compile Include="Grammars\Query.fs" />
+    <Compile Include="GrammarBenchmarks.fs" />
+    <Compile Include="CharStreamBenchmarks.fs" />
+    <Compile Include="ParserBenchmarks.fs" />
+    <Compile Include="Program.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BenchmarkDotNet" Version="0.15.8" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(FParsecVersion)' == 'local'">
+    <ProjectReference Include="..\FParsec\FParsec-LowTrust.fsproj" SetConfiguration="Configuration=Release-LowTrust" />
+    <ProjectReference Include="..\FParsecCS\FParsecCS-LowTrust.csproj" SetConfiguration="Configuration=Release-LowTrust" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(FParsecVersion)' == 'local-bigdata'">
+    <ProjectReference Include="..\FParsec\FParsec.fsproj" SetConfiguration="Configuration=Release" />
+    <ProjectReference Include="..\FParsecCS\FParsecCS.csproj" SetConfiguration="Configuration=Release" />
+  </ItemGroup>
+
+  <ItemGroup Condition="!$(FParsecVersion.StartsWith('local'))">
+    <PackageReference Include="FParsec" Version="$(FParsecVersion)" />
+  </ItemGroup>
+
+</Project>

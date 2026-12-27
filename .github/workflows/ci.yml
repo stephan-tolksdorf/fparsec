@@ -40,6 +40,9 @@ jobs:
     - name: Build samples for Low-Trust version
       if: matrix.framework == 'net10.0' && !matrix.fparsec
       run: dotnet build FParsec-LowTrust.sln -c Release-LowTrust -p:Platform=AnyCPU
+    - name: Build benchmarks
+      if: matrix.framework == 'net10.0' && !matrix.fparsec
+      run: dotnet build Benchmarks/FParsec.Benchmarks.fsproj -c Release
 
   build-and-test-non-low-trust:
     runs-on: ubuntu-latest

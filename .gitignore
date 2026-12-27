@@ -3,6 +3,7 @@ Build/bin/
 Unused/*
 bin/
 obj/
+BenchmarkDotNet.Artifacts/
 *.user
 *.suo
 *.pyc
