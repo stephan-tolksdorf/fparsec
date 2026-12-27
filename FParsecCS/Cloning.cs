@@ -6,6 +6,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.Serialization;
 using System.Diagnostics;
 using System.Reflection.Emit;
@@ -633,7 +634,7 @@ public abstract class Cloner {
         public override Type Type { get { return Cloner.Type; } }
 
         public override object CreateUninitializedObject() {
-            return FormatterServices.GetUninitializedObject(Cloner.Type);
+            return RuntimeHelpers.GetUninitializedObject(Cloner.Type);
         }
 
         public override void WriteToUninitializedObject(object instance, object[] objectGraph) {
@@ -670,7 +671,7 @@ public abstract class Cloner {
         public override Type Type { get { return Type_; } }
 
         public override object CreateUninitializedObject() {
-            return FormatterServices.GetUninitializedObject(Type_);
+            return RuntimeHelpers.GetUninitializedObject(Type_);
         }
 
         public override void WriteToUninitializedObject(object instance, object[] objectGraph) {
@@ -832,7 +833,7 @@ public abstract class Cloner {
         public override Type Type { get { return Cloner.Type; } }
 
         public override object CreateUninitializedObject() {
-            return FormatterServices.GetUninitializedObject(Cloner.Type);
+            return RuntimeHelpers.GetUninitializedObject(Cloner.Type);
         }
 
         public override void WriteToUninitializedObject(object instance, object[] objectGraph) {

@@ -30,7 +30,7 @@ internal static class FastGenericEqualityERComparer {
         #if LOW_TRUST || NETSTANDARD1_6
             return (EqualityComparer<T>)Activator.CreateInstance(ct);
         #else
-            return (EqualityComparer<T>)System.Runtime.Serialization.FormatterServices.GetUninitializedObject(ct);
+            return (EqualityComparer<T>)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(ct);
         #endif
         }
         return EqualityComparer<T>.Default;

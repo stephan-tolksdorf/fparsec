@@ -6,7 +6,7 @@ module FParsec.StaticMapping
 #if !LOW_TRUST
 open System.Reflection
 open System.Reflection.Emit
-open System.Runtime.Serialization
+open System.Runtime.CompilerServices
 open System.Diagnostics
 open System.Collections.Generic
 open System.Threading
@@ -77,7 +77,7 @@ let internal createStaticIntIndicatorFunctionImpl<'TInt when 'TInt : struct>
     ilg.Emit(OpCodes.Ret)
 
     let t = tb.CreateType()
-    let indicator = FormatterServices.GetUninitializedObject(t) :?> ('TInt -> bool)
+    let indicator = RuntimeHelpers.GetUninitializedObject(t) :?> ('TInt -> bool)
 
 #if DEBUG_STATIC_MAPPING
     // saveEmitAssembly "FParsec.Emitted.dll"
@@ -244,7 +244,7 @@ let internal createStaticIntMappingImpl
             ilg.Emit(OpCodes.Ret)
 
             let t = tb.CreateType()
-            let mapping = FormatterServices.GetUninitializedObject(t) :?> (int -> 'T)
+            let mapping = RuntimeHelpers.GetUninitializedObject(t) :?> (int -> 'T)
             if not isPrimitive then
                 // we can't use the previously used Fieldbuilders here, because SetValue is not implemented in FieldBuilders
                 if not defaultValueIsNull then t.GetField("DefaultValue").SetValue(mapping, defaultValue)
@@ -788,7 +788,7 @@ let createStaticStringMapping (defaultValue: 'T) (keyValues: #seq<string*'T>) : 
         // compile type
         let t = tb.CreateType()
         // instantiate type
-        let mapping = FormatterServices.GetUninitializedObject(t) :?> (string -> 'T)
+        let mapping = RuntimeHelpers.GetUninitializedObject(t) :?> (string -> 'T)
         if not isPrimitive then
             // we can't use the previously used Fieldbuilders here, because SetValue is not implemented in FieldBuilders
             if not defaultValueIsNull then t.GetField("DefaultValue").SetValue(mapping, defaultValue)
