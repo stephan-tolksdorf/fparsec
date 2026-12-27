@@ -21,6 +21,7 @@
     <Compile Include="TextTests.fs" />
     <Compile Include="CloningTests.fs" />
     <Compile Include="StringBufferTests.fs" />
+    <Compile Include="ErrorMessageListTests.fs" />
     <Compile Include="CharStreamTests.fs" />
     <Compile Include="PrimitivesTests.fs" />
     <Compile Include="CharParsersTests.fs" />
