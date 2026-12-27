@@ -1098,6 +1098,15 @@ public unsafe class CharStream : IDisposable {
         return ReadFrom(indexOfFirstChar.Ptr, block);
     }
 
+    /// <summary>Like ReadFrom, but doesn't copy the chars if they are still in the buffer.
+    /// The span is only valid until the stream is used again.</summary>
+    internal ReadOnlySpan<char> PeekFrom(CharStreamIndexToken indexOfFirstChar) {
+        char* ptr = indexOfFirstChar.Ptr;
+        if (ptr != null && ptr < Ptr && indexOfFirstChar.Block == Block)
+            return new ReadOnlySpan<char>(ptr, (int)Buffer.PositiveDistance(ptr, Ptr));
+        return ReadFrom(indexOfFirstChar).AsSpan();
+    }
+
     internal string ReadFrom(char* ptr, int block) {
         if (ptr != null && ptr < Ptr && block == Block) {
             Debug.Assert(BufferBegin <= ptr && Ptr < BufferEnd);
@@ -1939,6 +1948,12 @@ public unsafe class CharStream : IDisposable {
             return regex.Match(BufferString, index, length);
         }
         return regex.Match("");
+    }
+
+    /// <summary>Returns the string matched by the regular expression, or null if there is no match.</summary>
+    internal string MatchString(Regex regex) {
+        var match = Match(regex);
+        return match.Success ? match.Value : null;
     }
 
     public bool SkipWhitespace() {

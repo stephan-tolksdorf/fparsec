@@ -588,6 +588,28 @@ let testMany() =
     with :? System.InvalidOperationException  -> ()
 
 
+/// The buffers for the chars of these strings must grow while the strings are parsed.
+let testLongStrings() =
+    for n in [ 1 .. 10 ] @ [ 62 .. 66 ] @ [ 126 .. 130 ] @ [ 254 .. 258 ] @ [ 1000 ] do
+        let str = System.String(Array.init n (fun i -> char (int '0' + i%10)))
+        let pdigit = manyMinMaxSatisfyL 1 1 isDigit "digit"
+
+        manyChars digit           |> ROkE   str        n       str Errors.ExpectedDecimalDigit
+        many1Chars digit          |> ROkE   str        n       str Errors.ExpectedDecimalDigit
+        manyChars (digit .>> eof) |> RError (str + ".") 1 (Errors.ExpectedEndOfInput)
+        manyCharsTill digit (skipChar '.')  |> ROk    (str + ".") (n + 1) str
+        many1CharsTill digit (skipChar '.') |> ROk    (str + ".") (n + 1) str
+        manyCharsTill digit (skipChar '.')  |> RError (str + "a") n (mergeErrors (expectedString ".") Errors.ExpectedDecimalDigit)
+
+        manyStrings pdigit  |> ROkE str n str (expected "digit")
+        many1Strings pdigit |> ROkE str n str (expected "digit")
+        manyStrings (pdigit |>> fun s -> String.replicate 100 s) |> ROkE str n (String.collect (fun c -> System.String(c, 100)) str) (expected "digit")
+
+        let separatedStr = System.String.Join(",", str.ToCharArray())
+        stringsSepBy pdigit (pstring ",")  |> ROkE   separatedStr (2*n - 1) separatedStr (expectedString ",")
+        stringsSepBy1 pdigit (pstring ",") |> ROkE   separatedStr (2*n - 1) separatedStr (expectedString ",")
+        stringsSepBy pdigit (pstring ",")  |> RError (separatedStr + ",") (2*n) (expected "digit")
+
 let testSkipToString() =
     charsTillString "abc" false System.Int32.MaxValue |> RError "abbab" 5 (Errors.CouldNotFindString("abc"))
     charsTillString "abc" false System.Int32.MaxValue |> ROk "abc"    0 ""
@@ -1339,6 +1361,7 @@ let run() =
     testIdentifier()
     testManySatisfy()
     testMany()
+    testLongStrings()
     testSkipToString()
     testNumberParsers()
     testFollowedBy()
