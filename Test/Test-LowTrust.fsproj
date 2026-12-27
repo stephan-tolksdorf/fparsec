@@ -1,12 +1,19 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <TargetFrameworks Condition="$([MSBuild]::IsOsPlatform('Windows'))">$(TargetFrameworks);net48</TargetFrameworks>
+  </PropertyGroup>
+
+  <!-- The tests normally use the FParsec build that fits their own target framework best. With e.g.
+       -p:FParsecTargetFramework=netstandard2.1 they check the .NET Standard build on a newer runtime. -->
+  <PropertyGroup Condition="'$(FParsecTargetFramework)' != ''">
+    <SetFParsecTargetFramework>TargetFramework=$(FParsecTargetFramework)</SetFParsecTargetFramework>
   </PropertyGroup>
 
   <Import Project="Test.targets" />
 
   <ItemGroup>
-    <ProjectReference Include="..\FParsec\FParsec-LowTrust.fsproj" />
-    <ProjectReference Include="..\FParsecCS\FParsecCS-LowTrust.csproj" />
+    <ProjectReference Include="..\FParsec\FParsec-LowTrust.fsproj" SetTargetFramework="$(SetFParsecTargetFramework)" />
+    <ProjectReference Include="..\FParsecCS\FParsecCS-LowTrust.csproj" SetTargetFramework="$(SetFParsecTargetFramework)" />
   </ItemGroup>
 </Project>
