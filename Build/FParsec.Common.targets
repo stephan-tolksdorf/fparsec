@@ -10,9 +10,6 @@
   <PropertyGroup>
     <DefineConstants>$(DefineConstants);AGGRESSIVE_INLINING</DefineConstants>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(TargetFramework)' == 'net45'">
-    <DefineConstants>$(DefineConstants);UNALIGNED_READS</DefineConstants>
-  </PropertyGroup>
 
   <PropertyGroup Condition="'$(FParsecNuGet)' == 'true'">
     <PackageLicenseFile>LICENSE.txt</PackageLicenseFile>

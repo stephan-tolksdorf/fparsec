@@ -2487,7 +2487,7 @@ let run() =
         use emptyFileStream2 = createMultiBlockTestStream (new System.IO.MemoryStream([||], false)) System.Text.Encoding.Unicode
         testEmptyStream emptyFileStream2
 
-#if NETCORE
+#if NETCOREAPP
     Encoding.RegisterProvider CodePagesEncodingProvider.Instance
 #endif
     testStreams()

@@ -3,9 +3,7 @@
 
 module FParsec.Test.IdentifierValidatorTests
 
-#if NETCORE
 open System
-#endif
 
 open FParsec.Test.Test
 

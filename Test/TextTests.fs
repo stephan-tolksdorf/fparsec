@@ -3,9 +3,7 @@
 
 module FParsec.Test.TextTests
 
-#if NETCORE
 open System.Reflection
-#endif
 
 open FParsec.Test.Test
 
