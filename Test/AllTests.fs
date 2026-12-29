@@ -42,6 +42,7 @@ let run() =
 
 [<EntryPoint>]
 let main _argv =
+    printfn "Runtime: %s" System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription
 
 #if NETCOREAPP
     System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
