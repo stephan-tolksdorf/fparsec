@@ -281,34 +281,40 @@ public class CharStream : IDisposable {
                     bufferLength = encoding.GetMaxCharCount(remainingBytesCount); // might throw
                 } catch (ArgumentOutOfRangeException) { }
             }
-            char[] buffer = RentCharBuffer(bufferLength);
-            int charCount = 0;
             var decoder = encoding.GetDecoder();
             Debug.Assert(preambleLength < byteBufferCount);
             int byteBufferIndex = preambleLength;
-            for (;;) {
-                int maxCharCount = encoding.GetMaxCharCount(byteBufferCount - byteBufferIndex);
-                if (maxCharCount > buffer.Length - charCount) {
-                    // the length of the stream is unknown, or the stream is longer than expected
-                    char[] newBuffer = RentCharBuffer(Math.Max(2*buffer.Length, checked(charCount + maxCharCount)));
-                    Array.Copy(buffer, newBuffer, charCount);
-                    ReturnCharBuffer(buffer);
-                    buffer = newBuffer;
+            int charCount = 0;
+            char[] buffer = RentCharBuffer(bufferLength);
+            try {
+                for (;;) {
+                    int maxCharCount = encoding.GetMaxCharCount(byteBufferCount - byteBufferIndex);
+                    if (maxCharCount > buffer.Length - charCount) {
+                        // the length of the stream is unknown, or the stream is longer than expected
+                        char[] oldBuffer = buffer;
+                        buffer = RentCharBuffer(Math.Max(2*oldBuffer.Length, checked(charCount + maxCharCount)));
+                        try {
+                            Array.Copy(oldBuffer, buffer, charCount);
+                        } finally {
+                            ReturnCharBuffer(oldBuffer);
+                        }
+                    }
+                    try {
+                        charCount += decoder.GetChars(byteBuffer, byteBufferIndex, byteBufferCount - byteBufferIndex, buffer, charCount, flush);
+                    } catch (DecoderFallbackException e) {
+                        e.Data.Add("Stream.Position", streamPosition - (byteBufferCount - byteBufferIndex) + e.Index);
+                        throw;
+                    }
+                    if (flush) break;
+                    byteBufferIndex = 0;
+                    byteBufferCount = stream.Read(byteBuffer, 0, byteBuffer.Length);
+                    streamPosition += byteBufferCount;
+                    flush = byteBufferCount == 0;
                 }
-                try {
-                    charCount += decoder.GetChars(byteBuffer, byteBufferIndex, byteBufferCount - byteBufferIndex, buffer, charCount, flush);
-                } catch (DecoderFallbackException e) {
-                    e.Data.Add("Stream.Position", streamPosition - (byteBufferCount - byteBufferIndex) + e.Index);
-                    throw;
-                }
-                if (flush) break;
-                byteBufferIndex = 0;
-                byteBufferCount = stream.Read(byteBuffer, 0, byteBuffer.Length);
-                streamPosition += byteBufferCount;
-                flush = byteBufferCount == 0;
+                String = new string(buffer, 0, charCount);
+            } finally {
+                ReturnCharBuffer(buffer);
             }
-            String = new string(buffer, 0, charCount);
-            ReturnCharBuffer(buffer);
             if (!leaveOpen) stream.Dispose();
         } else {
             String = "";
