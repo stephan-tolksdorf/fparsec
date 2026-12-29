@@ -8,12 +8,17 @@ FParsec’s features include:
 - support for context‐sensitive, infinite look‐ahead grammars,
 - automatically generated, highly readable error messages,
 - Unicode support,
-- efficient support for very large files,
 - an embeddable, runtime‐configurable [operator‐precedence parser](https://en.wikipedia.org/wiki/Operator-precedence_parser) component,
 - a simple, efficient and easily extensible API,
 - an implementation thoroughly optimized for performance,
 - comprehensive documentation,
 - a permissive open source license.
+
+## Editions
+
+We recommend the Low-Trust edition, available as the [FParsec NuGet package](https://www.nuget.org/packages/FParsec). It reads the entire input into memory before parsing.
+
+The Big Data Edition is currently unsupported on modern .NET. We plan to rework its stream buffering and decoding code to support [arbitrary backtracking on large input streams](https://github.com/stephan-tolksdorf/fparsec/issues/95). In the meantime, the source is available for development and testing.
 
 ## Documentation
 

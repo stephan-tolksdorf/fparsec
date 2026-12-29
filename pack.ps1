@@ -11,7 +11,7 @@ Param(
 
 $ErrorActionPreference = 'Stop'
 
-$configSuffices = $('-LowTrust') # The non-LowTrust version currently doesn't pass the tests.
+$configSuffices = $('-LowTrust') # Skip the Big Data Edition until it supports modern .NET.
 
 $testTargetFrameworks = @{''          = @('net10.0')
                           '-LowTrust' = @('net10.0')}
