@@ -233,6 +233,13 @@ type NonSeekableMemoryStream(bytes: byte[]) =
 
 #if LOW_TRUST
 
+let testLeaveOpen() =
+    for bytes in [ [||]; Encoding.UTF8.GetPreamble(); Encoding.UTF8.GetBytes("a") ] do
+        for leaveOpen in [false; true] do
+            use input = new System.IO.MemoryStream(bytes)
+            use stream = new CharStream<unit>(input, leaveOpen, Encoding.UTF8)
+            input.CanRead |> Equal leaveOpen
+
 let testUtf16DecoderFlush() =
     // The third 129-byte read splits the first surrogate pair. After the fourth
     // read, 255 of the 256 chars in the buffer are used. Flushing the truncated
@@ -2599,6 +2606,7 @@ let run() =
     testEncodingDetection()
 
 #if LOW_TRUST
+    testLeaveOpen()
     testUtf16DecoderFlush()
 #else
   #if !DISABLE_STREAM_BACKTRACKING_TESTS

@@ -319,10 +319,10 @@ public class CharStream : IDisposable {
             } finally {
                 ReturnCharBuffer(buffer);
             }
-            if (!leaveOpen) stream.Dispose();
         } else {
             String = "";
         }
+        if (!leaveOpen) stream.Dispose();
         if (String.Length != 0) {
             // Idx = 0
             IndexEnd = String.Length;
