@@ -73,8 +73,17 @@ type CharStreamBenchmarks() =
     [<Benchmark>]
     member _.NormalizeNewlinesCRLF() = Text.NormalizeNewlines(textLinesCRLF)
 
+    /// Low-Trust decodes the whole stream on construction. Big Data initially reads only the first block.
     [<Benchmark>]
-    member _.FromUtf8Stream() =
+    member _.ConstructUtf8Stream() =
         use bytes = new MemoryStream(utf8, false)
         use stream = new CharStream<unit>(bytes, Encoding.UTF8)
         stream.IndexOfLastCharPlus1
+
+    /// Force decoding of every block without scanning for line endings.
+    [<Benchmark>]
+    member _.ReadUtf8StreamToEnd() =
+        use bytes = new MemoryStream(utf8, false)
+        use stream = new CharStream<unit>(bytes, Encoding.UTF8)
+        stream.Skip(Int32.MaxValue)
+        stream.Index

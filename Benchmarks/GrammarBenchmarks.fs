@@ -17,6 +17,15 @@ type GrammarBenchmarks() =
     [<Benchmark>]
     member _.Json() = parse Parser.json Inputs.json
 
+    /// Generate and merge the errors for a missing JSON value without formatting them.
+    [<Benchmark>]
+    member _.InvalidJson() =
+        let text = """{"items": [1, 2, ]}"""
+        let reply = CharStream.ParseString(text, 0, text.Length, Parser.json, (), "")
+        if reply.Status <> ReplyStatus.Error then
+            failwith "Expected a JSON parse error."
+        reply.Error
+
     /// Statements, operator expressions, comments, indentation.
     [<Benchmark>]
     member _.Script() = parse Script.parser Inputs.script

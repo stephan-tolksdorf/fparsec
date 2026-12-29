@@ -135,7 +135,7 @@ let indentedLines =
         sb.Append(' ', 4 * rnd.Next 8).Append("x\n") |> ignore
     sb.ToString()
 
-/// Lines with an average length of about 45 chars.
+/// Lines with an average length of about 55 chars.
 let textLines =
     let rnd = Random(5)
     let sb = StringBuilder()
@@ -171,7 +171,7 @@ let quotedStrings =
     let rnd = Random(9)
     String.Join("", Array.init 1000 (fun _ -> $"\"{sentence rnd 0 12}\""))
 
-let integers =
+let mostlyPositiveIntegers =
     let rnd = Random(10)
     String.Join(",", Array.init 2000 (fun _ -> string (rnd.Next(-1, 1 <<< rnd.Next 31))))
 

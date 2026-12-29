@@ -44,7 +44,7 @@ type ParserBenchmarks() =
     member _.AsciiIdentifier() = parse asciiIdentifiers Inputs.identifiers
 
     [<Benchmark>]
-    member _.UnicodeIdentifier() = parse unicodeIdentifiers Inputs.identifiers
+    member _.UnicodeIdentifierOnAscii() = parse unicodeIdentifiers Inputs.identifiers
 
     [<Benchmark>]
     member _.RegexIdentifier() = parse regexIdentifiers Inputs.identifiers
@@ -59,7 +59,7 @@ type ParserBenchmarks() =
     member _.QuotedString_ManyChars() = parse stringsWithManyChars Inputs.quotedStrings
 
     [<Benchmark>]
-    member _.Int32List() = parse integers Inputs.integers
+    member _.Int32List() = parse integers Inputs.mostlyPositiveIntegers
 
     [<Benchmark>]
     member _.FloatList() = parse floats Inputs.floats
