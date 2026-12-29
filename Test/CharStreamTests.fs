@@ -2340,6 +2340,7 @@ let testLongCharSequences() =
         let str = randomString()
         use stream = new CharStream<unit>(str, 0, str.Length)
         use refStream = new CharStream<unit>(str, 0, str.Length)
+        let state0, refState0 = stream.State, refStream.State
 
         let skipOneByOne maxCount (condition: int -> bool) =
             let mutable count = 0
@@ -2350,10 +2351,13 @@ let testLongCharSequences() =
 
         let check (f: string -> unit) =
             let index0 = int64 (rnd.Next(str.Length + 1))
+            // Seek doesn't reset the line information from the previous check.
+            stream.BacktrackTo(state0)
+            refStream.BacktrackTo(refState0)
             stream.Seek(index0)
             refStream.Seek(index0)
             let tag = stream.StateTag
-            let skipped = f str[int index0..]
+            f str[int index0..]
             stream.Index |> Equal refStream.Index
             stream.Line |> Equal refStream.Line
             stream.LineBegin |> Equal refStream.LineBegin
@@ -2380,17 +2384,14 @@ let testLongCharSequences() =
 
         let checkWhile f1 f min max skip read =
             check (fun rest ->
-                let index0 = refStream.Index
-                let line, lineBegin = refStream.Line, refStream.LineBegin
+                let state = refStream.State
                 let mutable count =
                     skipOneByOne max (fun i ->
                         let c = refStream.Peek()
                         (if i = 0 then f1 else f) (if c = '\r' then '\n' else c))
                 if count < min then
                     count <- 0
-                    refStream.Seek(index0)
-                    refStream.SetLine_WithoutCheckAndWithoutIncrementingTheStateTag(line)
-                    refStream.SetLineBegin_WithoutCheckAndWithoutIncrementingTheStateTag(lineBegin)
+                    refStream.BacktrackTo(state)
                 if rnd.Next 2 = 0 then skip() |> Equal count
                 else read() |> Equal (skippedString rest))
 
