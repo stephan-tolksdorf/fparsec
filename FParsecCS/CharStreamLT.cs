@@ -297,7 +297,7 @@ public class CharStream : IDisposable {
                         if (maxCharCount > buffer.Length - charCount) {
                             // the length of the stream is unknown, or the stream is longer than expected
                             char[] oldBuffer = buffer;
-                            buffer = RentCharBuffer(Math.Max(2*oldBuffer.Length, checked(charCount + maxCharCount)));
+                            buffer = RentCharBuffer(checked(Math.Max(2*oldBuffer.Length, charCount + maxCharCount)));
                             try {
                                 Array.Copy(oldBuffer, buffer, charCount);
                             } finally {
