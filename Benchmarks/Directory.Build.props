@@ -8,7 +8,8 @@
       local-bigdata   the Big Data edition from this checkout
       anything else   that version of the FParsec NuGet package, e.g. 2.0.0-beta2
   -->
-  <PropertyGroup>
+  <!-- BenchmarkDotNet generates a C# project under bin. It needs its own project.assets.json. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'FParsec.Benchmarks'">
     <FParsecVersion Condition="'$(FParsecVersion)' == ''">local</FParsecVersion>
     <!-- every version gets its own folders, otherwise the restore results of the versions would overwrite each other -->
     <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)obj\$(FParsecVersion)\</BaseIntermediateOutputPath>

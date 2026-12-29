@@ -39,8 +39,9 @@
     <ProjectReference Include="..\FParsecCS\FParsecCS.csproj" SetConfiguration="Configuration=Release" />
   </ItemGroup>
 
-  <ItemGroup Condition="!$(FParsecVersion.StartsWith('local'))">
-    <PackageReference Include="FParsec" Version="$(FParsecVersion)" />
+  <ItemGroup Condition="'$(FParsecVersion)' != 'local' and '$(FParsecVersion)' != 'local-bigdata'">
+    <!-- A bare version would allow NuGet to substitute a newer package under the requested job name. -->
+    <PackageReference Include="FParsec" Version="[$(FParsecVersion)]" />
   </ItemGroup>
 
 </Project>
