@@ -115,6 +115,11 @@ let testIsAnyOf() =
     manySatisfy (isNoneOf "1\n") |> ROk   "22\r\n" 2 "22"
     manySatisfy (isNoneOf "1\r") |> ROkNL "2\r\n\r2\n1" 6 "2\n\n2\n"
 
+    manySatisfy2 (isAnyOf "a")  (isAnyOf "1")  |> ROk   "a11a" 3 "a11"
+    manySatisfy2 (isAnyOf "\r") (isNoneOf "1") |> ROk   "\r\n2" 0 ""
+    manySatisfy2 (isAnyOf "\n") (isAnyOf "1")  |> ROkNL "\r\n11\r\n" 4 "\n11"
+    skipMany1Satisfy2 ((=) '\n') (isNoneOf "1") |> ROkNL "\r\n" 2 ()
+
 let testCharSetPredicateBinaryCompatibility() =
     // A recompiled F# call could bind to the new generic functions. Check the
     // exact CLR signatures referenced by previously compiled callers.
