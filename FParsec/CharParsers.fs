@@ -257,16 +257,23 @@ let private charSetPredicate (chars: string) (isNoneOf: bool) : char -> bool =
     CharSetPredicate(chars, isNoneOf).AsFSharpFunc
 #endif
 
-let isAnyOf  (chars: seq<char>) = charSetPredicate (charsToString chars) false
-let isNoneOf (chars: seq<char>) = charSetPredicate (charsToString chars) true
+// With a seq<char> parameter the F# compiler wraps the returned predicate in a
+// closure when the argument is a string. Using #seq<char> avoids the
+// wrapper so that the CharStream methods can recognize the CharSetPredicate.
+[<CompiledName("isAnyOfGeneric")>]
+let isAnyOf  (chars: #seq<char>) = charSetPredicate (charsToString chars) false
+[<CompiledName("isNoneOfGeneric")>]
+let isNoneOf (chars: #seq<char>) = charSetPredicate (charsToString chars) true
 
-[<AutoOpen>]
-module CharSetPredicates =
-    // If the type of the argument was `seq<char>`, the F# compiler would wrap the returned function in a closure
-    // whenever `isAnyOf` or `isNoneOf` is applied to an argument of another type, e.g. to a string. This
-    // would make the predicate slower and would hide the CharSetPredicate from the CharStream methods.
-    let isAnyOf  (chars: #seq<char>) = charSetPredicate (charsToString chars) false
-    let isNoneOf (chars: #seq<char>) = charSetPredicate (charsToString chars) true
+// F# compiles these extension members to public static methods on the enclosing
+// CharParsers module. This lets us keep the original non-generic CLR signatures
+// for already compiled callers. Since CharSetPredicate is internal, F# callers
+// don't see the compatibility members.
+type FParsec.CharSetPredicate with
+    [<CompiledName("isAnyOf")>]
+    static member IsAnyOfCompat(chars: seq<char>) = isAnyOf chars
+    [<CompiledName("isNoneOf")>]
+    static member IsNoneOfCompat(chars: seq<char>) = isNoneOf chars
 
 let anyOf (chars: seq<char>) =
     let str = charsToString chars

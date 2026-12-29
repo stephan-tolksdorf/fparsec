@@ -3,6 +3,7 @@
 
 module FParsec.Test.CharParsersTests
 
+open System.Reflection
 open System.Text.RegularExpressions
 
 open FParsec
@@ -105,12 +106,28 @@ let testIsAnyOf() =
     // The CharStream methods only recognize a CharSetPredicate if the F# compiler doesn't wrap it in another function.
     (box (isAnyOf "1")).GetType()  |> Equal typeof<CharSetPredicate>
     (box (isNoneOf "1")).GetType() |> Equal typeof<CharSetPredicate>
+    (box (CharParsers.isAnyOf "1")).GetType()  |> Equal typeof<CharSetPredicate>
+    (box (CharParsers.isNoneOf "1")).GetType() |> Equal typeof<CharSetPredicate>
 #endif
     // newlines are normalized before they are passed to the predicate
     manySatisfy (isAnyOf "1\n")  |> ROkNL "1\r\n\r1\n2\n" 6 "1\n\n1\n"
     manySatisfy (isAnyOf "1\r")  |> ROk   "11\r\n" 2 "11"
     manySatisfy (isNoneOf "1\n") |> ROk   "22\r\n" 2 "22"
     manySatisfy (isNoneOf "1\r") |> ROkNL "2\r\n\r2\n1" 6 "2\n\n2\n"
+
+let testCharSetPredicateBinaryCompatibility() =
+    // A recompiled F# call could bind to the new generic functions. Check the
+    // exact CLR signatures referenced by previously compiled callers.
+    let t = System.Type.GetType("FParsec.CharParsers, FParsec", true)
+    t.IsPublic |> True
+    let flags = BindingFlags.Public ||| BindingFlags.Static ||| BindingFlags.ExactBinding
+    for name, acceptsA in ["isAnyOf", true; "isNoneOf", false] do
+        let m = t.GetMethod(name, flags, null, [| typeof<seq<char>> |], null)
+        if isNull m || m.IsGenericMethod || m.ReturnType <> typeof<char -> bool> then
+            failwithf "Missing binary-compatible FParsec.CharParsers.%s method." name
+        let predicate = m.Invoke(null, [| box ['a'] |]) :?> (char -> bool)
+        predicate 'a' |> Equal acceptsA
+        predicate 'b' |> Equal (not acceptsA)
 
 //#nowarn "44" // "This construct is deprecated."
 
@@ -1356,6 +1373,7 @@ let run() =
     testCharParsers()
     testAnyNoneOf()
     testIsAnyOf()
+    testCharSetPredicateBinaryCompatibility()
     testSpecialCharParsers()
     testStringParsers()
     testIdentifier()
