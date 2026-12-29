@@ -288,21 +288,25 @@ public class CharStream : IDisposable {
             char[] buffer = RentCharBuffer(bufferLength);
             try {
                 for (;;) {
-                    int maxCharCount = encoding.GetMaxCharCount(byteBufferCount - byteBufferIndex);
-                    if (maxCharCount > buffer.Length - charCount) {
-                        // the length of the stream is unknown, or the stream is longer than expected
-                        char[] oldBuffer = buffer;
-                        buffer = RentCharBuffer(Math.Max(2*oldBuffer.Length, checked(charCount + maxCharCount)));
-                        try {
-                            Array.Copy(oldBuffer, buffer, charCount);
-                        } finally {
-                            ReturnCharBuffer(oldBuffer);
-                        }
-                    }
+                    int byteCount = byteBufferCount - byteBufferIndex;
                     try {
-                        charCount += decoder.GetChars(byteBuffer, byteBufferIndex, byteBufferCount - byteBufferIndex, buffer, charCount, flush);
+                        // On flush a UTF-16 decoder can have both a high surrogate and an odd byte
+                        // pending, so GetMaxCharCount(0) can underestimate the number of chars.
+                        int maxCharCount = byteCount != 0 ? encoding.GetMaxCharCount(byteCount)
+                                                          : decoder.GetCharCount(byteBuffer, 0, 0, true);
+                        if (maxCharCount > buffer.Length - charCount) {
+                            // the length of the stream is unknown, or the stream is longer than expected
+                            char[] oldBuffer = buffer;
+                            buffer = RentCharBuffer(Math.Max(2*oldBuffer.Length, checked(charCount + maxCharCount)));
+                            try {
+                                Array.Copy(oldBuffer, buffer, charCount);
+                            } finally {
+                                ReturnCharBuffer(oldBuffer);
+                            }
+                        }
+                        charCount += decoder.GetChars(byteBuffer, byteBufferIndex, byteCount, buffer, charCount, flush);
                     } catch (DecoderFallbackException e) {
-                        e.Data.Add("Stream.Position", streamPosition - (byteBufferCount - byteBufferIndex) + e.Index);
+                        e.Data.Add("Stream.Position", streamPosition - byteCount + e.Index);
                         throw;
                     }
                     if (flush) break;

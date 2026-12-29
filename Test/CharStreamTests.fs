@@ -231,7 +231,21 @@ type NonSeekableMemoryStream(bytes: byte[]) =
      override t.Seek(offset, origin) = raise (System.NotSupportedException())
      override t.CanSeek = false
 
-#if !LOW_TRUST
+#if LOW_TRUST
+
+let testUtf16DecoderFlush() =
+    // The third 129-byte read splits the first surrogate pair. After the fourth
+    // read, 255 of the 256 chars in the buffer are used. Flushing the truncated
+    // pair needs two replacement chars, one for the high surrogate and one for the odd byte.
+    let prefix = System.String('a', 192) + "\U00010000" + System.String('b', 61)
+    for encoding in [Encoding.Unicode; Encoding.BigEndianUnicode] do
+        let bytes = encoding.GetBytes(prefix + "\U00010000")
+        use input = new NonSeekableMemoryStream(bytes[..bytes.Length - 2])
+        use stream = new CharStream<unit>(input, false, encoding, false, 129)
+        stream.Read(prefix.Length + 2) |> Equal (prefix + "\ufffd\ufffd")
+        stream.IsEndOfStream |> True
+
+#else
 
 [<AutoSerializable(false)>]
 type NonSerializableUTF8Decoder() =
@@ -2583,7 +2597,9 @@ let run() =
     testStreamConstructorArgumentChecking()
     testEncodingDetection()
 
-#if !LOW_TRUST
+#if LOW_TRUST
+    testUtf16DecoderFlush()
+#else
   #if !DISABLE_STREAM_BACKTRACKING_TESTS
     testNonSeekableCharStreamHandling()
   #endif
