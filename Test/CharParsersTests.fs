@@ -881,6 +881,27 @@ let testNumberParsers() =
         pfloat |> ROk "-Infinity|" System.Double.NegativeInfinity
         pfloat >>% 1 |> ROk  "NaN|" 1
 
+    #if !LOW_TRUST
+        // A literal longer than one block forces a seek when pfloat reads it back.
+        // Exceptions from that seek must propagate, even if the conversion can throw them too.
+        let checkSeekException prefix (ex: exn) =
+            let blockSize = 1536
+            let bytes = System.Text.Encoding.UTF8.GetBytes(prefix + System.String('0', blockSize) + "!")
+            let mutable seeks = 0
+            use input =
+                { new System.IO.MemoryStream(bytes) with
+                    override _.Seek(_, _) =
+                        seeks <- seeks + 1
+                        raise ex }
+            use stream = new CharStream<unit>(input, true, System.Text.Encoding.UTF8, false, blockSize, blockSize/3, 128)
+            try pfloat stream |> ignore; Fail()
+            with e when obj.ReferenceEquals(e, ex) -> seeks |> Equal 1
+
+        for prefix in ["1."; "0x1."] do
+            checkSeekException prefix (System.OverflowException())
+            checkSeekException prefix (System.FormatException())
+    #endif
+
     testPfloat()
 
     let testPuint64() =

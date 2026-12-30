@@ -1164,32 +1164,38 @@ let pfloat : Parser<float,'u> =
         let index0 = stream.IndexToken
         let mutable error = NoErrorMessages
         let flags = skipNumberLiteral NLO.DefaultFloat Errors.ExpectedFloatingPointNumber stream &error
-        if flags <> NLF.None then
-            let inline infinity () =
-                if (flags &&& NLF.HasMinusSign) <> NLF.None then System.Double.NegativeInfinity
-                else System.Double.PositiveInfinity
+        let inline infinity () =
+            if (flags &&& NLF.HasMinusSign) <> NLF.None then System.Double.NegativeInfinity
+            else System.Double.PositiveInfinity
+        if (flags &&& (NLF.IsDecimal ||| NLF.IsHexadecimal)) <> NLF.None then
+            // Read outside the try block so exceptions from the stream propagate.
+        #if NETSTANDARD2_0
+            let s = stream.ReadFrom(index0)
+        #else
+            // In the Low Trust Edition the span safely refers to an immutable string.
+            // In the Big Data Edition we must consume it before the next stream operation.
+            let s = stream.DangerousReadAsSpanFrom(index0)
+        #endif
             try
                 let d = if (flags &&& NLF.IsDecimal) <> NLF.None then
-                        #if NETSTANDARD2_0
-                            System.Double.Parse(stream.ReadFrom(index0), NumberStyles.Float, CultureInfo.InvariantCulture)
-                        #else
-                            // In the Low Trust Edition the span safely refers to an immutable string.
-                            // In the Big Data Edition we must consume it before the next stream operation.
-                            System.Double.Parse(stream.DangerousReadAsSpanFrom(index0), NumberStyles.Float, CultureInfo.InvariantCulture)
-                        #endif
-                        elif (flags &&& NLF.IsHexadecimal) <> NLF.None then
-                            floatOfHexString (stream.ReadFrom(index0))
-                        elif (flags &&& NLF.IsInfinity) <> NLF.None then
-                            infinity ()
+                            System.Double.Parse(s, NumberStyles.Float, CultureInfo.InvariantCulture)
                         else
-                            System.Double.NaN
+                        #if NETSTANDARD2_0
+                            HexFloat.DoubleFromHexString(s)
+                        #else
+                            HexFloat.DoubleFromHexSpan(s)
+                        #endif
                 Reply(d)
             with
             | :? System.OverflowException ->
                 Reply(infinity ())
             | :? System.FormatException ->
-                stream.Skip(-stream.ReadFrom(index0).Length)
+                stream.Seek(index0)
                 Reply(FatalError, messageError "The floating-point number has an invalid format (this error is unexpected, please report this error message to fparsec@quanttec.com).")
+        elif (flags &&& NLF.IsInfinity) <> NLF.None then
+            Reply(infinity ())
+        elif (flags &&& NLF.IsNaN) <> NLF.None then
+            Reply(System.Double.NaN)
         else
             Reply(Error, error)
 
