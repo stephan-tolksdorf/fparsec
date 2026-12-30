@@ -309,6 +309,17 @@ let testStringParsers() =
     regex "abc"               |> RError "ab" 0 (Errors.ExpectedStringMatchingRegex("abc"))
     regexL "abc" "test"       |> RError "ab" 0 (expected "test")
 
+    regex "a*"                |> ROk    "b" 0 ""
+    regex "a*"                |> ROk    ""  0 ""
+    regex "a"                 |> RError ""  0 (Errors.ExpectedStringMatchingRegex("a"))
+
+    regex "a|b"               |> RError "xb" 0 (Errors.ExpectedStringMatchingRegex("a|b"))
+    (anyChar >>. regex "a|b") |> ROk    "xb" 2 "b"
+
+    let pattern = "(?x)a | b # comment"
+    regex pattern             |> ROk    "b!" 1 "b"
+    regexL pattern "letter"   |> RError "xb" 0 (expected "letter")
+
 let testIdentifier() =
     // We do most of the testing in IdentifierValidatorTests.fs.
     // Here we only test the identifier parser wrapper.

@@ -593,8 +593,11 @@ let skipManyMinMaxSatisfy2L minCount maxCount f1 f label = skipManyMinMaxSatisfy
 
 
 let internal regexE pattern error : Parser<string,'u> =
-    let regex = new Regex("\\A" + pattern, RegexOptions.Multiline |||
-                                           RegexOptions.ExplicitCapture)
+    // Group the pattern so that \A anchors every alternative.
+    // In free-spacing mode the newline ends any trailing # comment before the closing ')'.
+    // Otherwise (?x) makes the regex parser ignore the newline.
+    let regex = new Regex("\\A(?:" + pattern + "(?x)\n)",
+                          RegexOptions.Multiline ||| RegexOptions.ExplicitCapture)
     fun stream ->
         let str = stream.MatchString(regex)
         if isNotNull str then
