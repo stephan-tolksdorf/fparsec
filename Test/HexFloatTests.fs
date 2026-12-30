@@ -49,6 +49,8 @@ let testDoubleHexFloat() =
     try floatOfHexString null |> ignore; Fail()
     with :? System.ArgumentNullException -> ()
 
+    FParsec.HexFloat.DoubleFromHexSpan(System.MemoryExtensions.AsSpan("[0x1.8p1]", 1, 7)) |> Equal 3.0
+
     let checkFormatError s =
         try floatOfHexString s |> ignore; Fail ()
         with :? System.FormatException -> ()

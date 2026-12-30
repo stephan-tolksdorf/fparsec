@@ -147,10 +147,16 @@ public static string SingleToHexString(float x) {
 #pragma warning restore 0429
 #pragma warning restore 0162
 
+public static double DoubleFromHexString(string str) {
+    if (str == null) throw new ArgumentNullException("str");
+    return DoubleFromHexSpan(str.AsSpan());
+}
+
+/// <summary>Parses a hexadecimal floating-point number in the same format as <see cref="DoubleFromHexString"/>.</summary>
 #if !LOW_TRUST
     unsafe
 #endif
-public static double DoubleFromHexString(string str) {
+public static double DoubleFromHexSpan(ReadOnlySpan<char> str) {
     const int expBits = 11;    // bits for exponent
     const int maxBits = 53;    // significant bits (including implicit bit)
 
@@ -161,7 +167,6 @@ public static double DoubleFromHexString(string str) {
     const int maxBits2 = maxBits + 2;
     const ulong mask  = (1UL << (maxBits - 1)) - 1; // mask for lower (maxBits - 1) bits
 
-    if (str == null) throw new ArgumentNullException("str");
     int n = str.Length;
     if (n == 0) goto InvalidFormat;
 
@@ -340,12 +345,12 @@ public static double DoubleFromHexString(string str) {
     }
 
 Overflow:
-    string msg = n < 32 ? "The given string (\"" + str + "\") represents a value either too large or too small for a double precision floating-point number."
+    string msg = n < 32 ? "The given string (\"" + str.ToString() + "\") represents a value either too large or too small for a double precision floating-point number."
                         : "The given string represents a value either too large or too small for a double precision floating-point number.";
     throw new System.OverflowException(msg);
 
 InvalidFormat:
-    string errmsg = n < 32 ? "The given hexadecimal string representation of a double precision floating-point number (\"" + str + "\") is invalid."
+    string errmsg = n < 32 ? "The given hexadecimal string representation of a double precision floating-point number (\"" + str.ToString() + "\") is invalid."
                            : "The given hexadecimal string representation of a double precision floating-point number is invalid.";
     throw new System.FormatException(errmsg);
 }
