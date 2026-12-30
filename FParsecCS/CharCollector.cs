@@ -45,16 +45,11 @@ internal ref struct CharCollector {
         PooledArray = array;
     }
 
+    public string GetString() { return Buffer.Slice(0, Count).ToString(); }
+
     /// <summary>Returns the pooled array, if there is one. The collector must not be used afterwards.</summary>
     public void ReleaseBuffer() {
         if (PooledArray != null) ArrayPool<char>.Shared.Return(PooledArray);
-    }
-
-    /// <summary>Returns the collected chars as a string. The collector must not be used afterwards.</summary>
-    public string ToStringAndReleaseBuffer() {
-        string str = Buffer.Slice(0, Count).ToString();
-        ReleaseBuffer();
-        return str;
     }
 }
 

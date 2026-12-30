@@ -28,24 +28,27 @@ internal class Many1Chars<TUserState> : FSharpFunc<CharStream<TUserState>, Reply
     protected Reply<string> ParseRestOfString(CharStream<TUserState> stream, char firstChar, ErrorMessageList error) {
         Span<char> buffer = stackalloc char[CharCollector.StackBufferLength];
         var chars = new CharCollector(buffer);
-        chars.Add(firstChar);
-        for (;;) {
-            var tag = stream.StateTag;
-            var reply = CharParser.Invoke(stream);
-            if (reply.Status == ReplyStatus.Ok) {
-                if (tag == stream.StateTag)
-                    throw Internal.ParserCombinatorInInfiniteLoopHelper.CreateException("manyChars", stream);
-                error = reply.Error;
-                chars.Add(reply.Result);
-            } else if (reply.Status == ReplyStatus.Error && tag == stream.StateTag) {
-                string str = chars.ToStringAndReleaseBuffer();
-                error = ErrorMessageList.Merge(error, reply.Error);
-                return new Reply<string>{Status = ReplyStatus.Ok, Result = str, Error = error};
-            } else {
-                chars.ReleaseBuffer();
-                error = tag == stream.StateTag ? ErrorMessageList.Merge(error, reply.Error) : reply.Error;
-                return new Reply<string>{Status = reply.Status, Error = error};
+        try {
+            chars.Add(firstChar);
+            for (;;) {
+                var tag = stream.StateTag;
+                var reply = CharParser.Invoke(stream);
+                if (reply.Status == ReplyStatus.Ok) {
+                    if (tag == stream.StateTag)
+                        throw Internal.ParserCombinatorInInfiniteLoopHelper.CreateException("manyChars", stream);
+                    error = reply.Error;
+                    chars.Add(reply.Result);
+                } else if (reply.Status == ReplyStatus.Error && tag == stream.StateTag) {
+                    string str = chars.GetString();
+                    error = ErrorMessageList.Merge(error, reply.Error);
+                    return new Reply<string>{Status = ReplyStatus.Ok, Result = str, Error = error};
+                } else {
+                    error = tag == stream.StateTag ? ErrorMessageList.Merge(error, reply.Error) : reply.Error;
+                    return new Reply<string>{Status = reply.Status, Error = error};
+                }
             }
+        } finally {
+            chars.ReleaseBuffer();
         }
     }
 
@@ -98,39 +101,44 @@ internal class Many1CharsTill<TUserState, TEnd, TResult> : FSharpFunc<CharStream
     protected Reply<TResult> ParseRestOfString(CharStream<TUserState> stream, char firstChar, ErrorMessageList error) {
         Span<char> buffer = stackalloc char[CharCollector.StackBufferLength];
         var chars = new CharCollector(buffer);
-        chars.Add(firstChar);
-        for (;;) {
-            var tag = stream.StateTag;
-            var eReply = EndParser.Invoke(stream);
-            if (eReply.Status == ReplyStatus.Error && tag == stream.StateTag) {
-                var reply = CharParser.Invoke(stream);
-                if (reply.Status == ReplyStatus.Ok) {
-                    if (tag == stream.StateTag)
-                        throw Internal.ParserCombinatorInInfiniteLoopHelper.CreateException("manyCharsTill", stream);
-                    error = reply.Error;
-                    chars.Add(reply.Result);
+        var tag = stream.StateTag;
+        Reply<TEnd> eReply;
+        string str;
+        try {
+            chars.Add(firstChar);
+            for (;; tag = stream.StateTag) {
+                eReply = EndParser.Invoke(stream);
+                if (eReply.Status == ReplyStatus.Error && tag == stream.StateTag) {
+                    var reply = CharParser.Invoke(stream);
+                    if (reply.Status == ReplyStatus.Ok) {
+                        if (tag == stream.StateTag)
+                            throw Internal.ParserCombinatorInInfiniteLoopHelper.CreateException("manyCharsTill", stream);
+                        error = reply.Error;
+                        chars.Add(reply.Result);
+                    } else {
+                        error = tag == stream.StateTag
+                                ? ErrorMessageList.Merge(ErrorMessageList.Merge(error, eReply.Error), reply.Error)
+                                : reply.Error;
+                        return new Reply<TResult>{Status = reply.Status, Error = error};
+                    }
+                } else if (eReply.Status == ReplyStatus.Ok) {
+                    str = chars.GetString();
+                    break;
                 } else {
-                    chars.ReleaseBuffer();
                     error = tag == stream.StateTag
-                            ? ErrorMessageList.Merge(ErrorMessageList.Merge(error, eReply.Error), reply.Error)
-                            : reply.Error;
-                    return new Reply<TResult>{Status = reply.Status, Error = error};
+                            ? ErrorMessageList.Merge(error, eReply.Error)
+                            : eReply.Error;
+                    return new Reply<TResult>{Status = eReply.Status, Error = error};
                 }
-            } else if (eReply.Status == ReplyStatus.Ok) {
-                string str = chars.ToStringAndReleaseBuffer();
-                var result = Mapping.Invoke(str, eReply.Result);
-                error = tag == stream.StateTag
-                        ? ErrorMessageList.Merge(error, eReply.Error)
-                        : eReply.Error;
-                return new Reply<TResult>{Status = ReplyStatus.Ok, Result = result, Error = error};
-            } else {
-                chars.ReleaseBuffer();
-                error = tag == stream.StateTag
-                        ? ErrorMessageList.Merge(error, eReply.Error)
-                        : eReply.Error;
-                return new Reply<TResult>{Status = eReply.Status, Error = error};
             }
+        } finally {
+            chars.ReleaseBuffer();
         }
+        var result = Mapping.Invoke(str, eReply.Result);
+        error = tag == stream.StateTag
+                ? ErrorMessageList.Merge(error, eReply.Error)
+                : eReply.Error;
+        return new Reply<TResult>{Status = ReplyStatus.Ok, Result = result, Error = error};
     }
 
     public FSharpFunc<CharStream<TUserState>, Reply<TResult>> AsFSharpFunc { get { return this; } }

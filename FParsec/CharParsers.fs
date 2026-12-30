@@ -750,22 +750,25 @@ let
                         if reply.Status <> Ok then reply.Result <- concat4 result1 result2 result3 result4
                         else
                             let mutable chars = CharCollector()
-                            chars.Add(result1)
-                            chars.Add(result2)
-                            chars.Add(result3)
-                            chars.Add(result4)
-                            chars.Add(reply.Result)
-                            error <- reply.Error
-                            stateTag <- stream.StateTag
-                            reply <- p stream
-                            while reply.Status = Ok do
-                                if stateTag = stream.StateTag then
-                                    raiseInfiniteLoopException "manyStrings" stream
-                                error <- reply.Error
+                            try
+                                chars.Add(result1)
+                                chars.Add(result2)
+                                chars.Add(result3)
+                                chars.Add(result4)
                                 chars.Add(reply.Result)
+                                error <- reply.Error
                                 stateTag <- stream.StateTag
                                 reply <- p stream
-                            reply.Result <- chars.ToStringAndReleaseBuffer()
+                                while reply.Status = Ok do
+                                    if stateTag = stream.StateTag then
+                                        raiseInfiniteLoopException "manyStrings" stream
+                                    error <- reply.Error
+                                    chars.Add(reply.Result)
+                                    stateTag <- stream.StateTag
+                                    reply <- p stream
+                                reply.Result <- chars.GetString()
+                            finally
+                                chars.ReleaseBuffer()
             // We assume that the string parser changes the state when it succeeds,
             // so we don't need to merge more than 2 error message lists.
             if stateTag = stream.StateTag then
@@ -831,27 +834,30 @@ let
                         reply <- p stream
                         if reply.Status = Ok then
                             let mutable chars = CharCollector()
-                            chars.Add(result1)
-                            chars.Add(result2)
-                            chars.Add(result3)
-                            chars.Add(result4)
-                            while reply.Status = Ok do
-                                chars.Add(reply.Result)
-                                error0 <- error
-                                stateTag0 <- stateTag
-                                error <- reply.Error
-                                stateTag <- stream.StateTag
-                                reply <- sep stream
-                                if reply.Status <> Ok then result <- chars.ToStringAndReleaseBuffer()
-                                else
+                            try
+                                chars.Add(result1)
+                                chars.Add(result2)
+                                chars.Add(result3)
+                                chars.Add(result4)
+                                while reply.Status = Ok do
                                     chars.Add(reply.Result)
-                                    if stateTag0 = stream.StateTag then
-                                        raiseInfiniteLoopException "stringsSepBy" stream
                                     error0 <- error
                                     stateTag0 <- stateTag
                                     error <- reply.Error
                                     stateTag <- stream.StateTag
-                                    reply <- p stream
+                                    reply <- sep stream
+                                    if reply.Status <> Ok then result <- chars.GetString()
+                                    else
+                                        chars.Add(reply.Result)
+                                        if stateTag0 = stream.StateTag then
+                                            raiseInfiniteLoopException "stringsSepBy" stream
+                                        error0 <- error
+                                        stateTag0 <- stateTag
+                                        error <- reply.Error
+                                        stateTag <- stream.StateTag
+                                        reply <- p stream
+                            finally
+                                chars.ReleaseBuffer()
                 if stateTag = stream.StateTag then
                     if isNotNull result && reply.Status = Error then
                         reply.Status <- Ok
