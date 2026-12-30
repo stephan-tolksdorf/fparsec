@@ -56,8 +56,11 @@ internal ref struct CharCollector {
 
     public void Add(string str) {
         int newCount = Count + str.Length;
-        if (newCount > Buffer.Length) Grow(newCount);
-        str.AsSpan().CopyTo(Buffer.Slice(Count));
+        var chars = str.AsSpan();
+        if (!chars.TryCopyTo(Buffer.Slice(Count))) {
+            Grow(newCount);
+            chars.CopyTo(Buffer.Slice(Count));
+        }
         Count = newCount;
     }
 
