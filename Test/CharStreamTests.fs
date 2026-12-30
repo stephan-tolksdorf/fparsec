@@ -1128,6 +1128,8 @@ let testBasicCharStreamMethods (stream: CharStream<int>) (refString: string) blo
         stream.Skip(n)
         stream.ReadFrom(indexToken) |> Equal str
         checkStream true
+        stream.DangerousReadAsSpanFrom(indexToken).ToString() |> Equal str
+        checkStream true
 
         seekStreamTo i
         let pos1 = stream.Position

@@ -411,8 +411,12 @@ public class CharStream : IDisposable {
     /// This is safe in the Low Trust Edition because the string is immutable.
     /// In the Big Data Edition the next stream operation may overwrite the buffer.</summary>
     internal ReadOnlySpan<char> DangerousReadAsSpanFrom(CharStreamIndexToken indexToken) {
+        Debug.Assert(indexToken.GetIndex(this) <= Index);
         int idx0 = indexToken.Idx;
-        return String.AsSpan(idx0, (Idx >= 0 ? Idx : IndexEnd) - idx0);
+        int end = Idx >= 0 ? Idx : IndexEnd;
+        if ((uint)idx0 <= (uint)end)
+            return String.AsSpan(idx0, end - idx0);
+        return ReadFrom(indexToken).AsSpan();
     }
 
     internal string ReadFrom(int idx0) {

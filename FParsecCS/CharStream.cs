@@ -1103,9 +1103,14 @@ public unsafe class CharStream : IDisposable {
     /// even if the stream index stays the same. In the Low Trust Edition the span
     /// always refers to an immutable string.</summary>
     internal ReadOnlySpan<char> DangerousReadAsSpanFrom(CharStreamIndexToken indexOfFirstChar) {
+    #if DEBUG
+        Debug.Assert(this == indexOfFirstChar.CharStream);
+    #endif
         char* ptr = indexOfFirstChar.Ptr;
-        if (ptr != null && ptr < Ptr && indexOfFirstChar.Block == Block)
+        if (ptr != null && ptr < Ptr && indexOfFirstChar.Block == Block) {
+            Debug.Assert(BufferBegin <= ptr);
             return new ReadOnlySpan<char>(ptr, (int)Buffer.PositiveDistance(ptr, Ptr));
+        }
         return ReadFrom(indexOfFirstChar).AsSpan();
     }
 
