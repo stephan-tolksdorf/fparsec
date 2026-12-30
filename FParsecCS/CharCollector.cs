@@ -2,6 +2,7 @@
 
 using System;
 using System.Buffers;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 
 namespace FParsec {
@@ -11,6 +12,7 @@ namespace FParsec {
 /// the chars are moved to a pooled array.</summary>
 internal ref struct CharCollector {
     public const int StackBufferLength = 64;
+    private const int MinArrayLength = 4*StackBufferLength;
 
     private Span<char> Buffer;
     private char[] PooledArray;
@@ -30,6 +32,28 @@ internal ref struct CharCollector {
         Count = n + 1;
     }
 
+    /// <summary>Adds the first four strings to a default-initialized collector
+    /// and reserves space for the next string.</summary>
+    public void AddInitial(string s1, string s2, string s3, string s4, int minExtraCapacity) {
+        Debug.Assert(Count == 0 && Buffer.IsEmpty);
+        Debug.Assert(minExtraCapacity >= 0);
+
+        long offset3 = (long)s1.Length + s2.Length;
+        long offset4 = offset3 + s3.Length;
+        long count = offset4 + s4.Length;
+        long minLength = count + minExtraCapacity;
+        if (minLength == 0) return;
+
+        int arrayLength = checked((int)minLength);
+        PooledArray = ArrayPool<char>.Shared.Rent(Math.Max(arrayLength, MinArrayLength));
+        Buffer = PooledArray;
+        s1.AsSpan().CopyTo(Buffer);
+        s2.AsSpan().CopyTo(Buffer.Slice(s1.Length));
+        s3.AsSpan().CopyTo(Buffer.Slice((int)offset3));
+        s4.AsSpan().CopyTo(Buffer.Slice((int)offset4));
+        Count = (int)count;
+    }
+
     public void Add(string str) {
         int newCount = Count + str.Length;
         if (newCount > Buffer.Length) Grow(newCount);
@@ -38,7 +62,7 @@ internal ref struct CharCollector {
     }
 
     private void Grow(int minLength) {
-        char[] array = ArrayPool<char>.Shared.Rent(Math.Max(minLength, Math.Max(2*Buffer.Length, 4*StackBufferLength)));
+        char[] array = ArrayPool<char>.Shared.Rent(Math.Max(minLength, Math.Max(2*Buffer.Length, MinArrayLength)));
         Buffer.CopyTo(array);
         ReleaseBuffer();
         Buffer = array;

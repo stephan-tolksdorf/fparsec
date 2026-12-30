@@ -751,10 +751,7 @@ let
                         else
                             let mutable chars = CharCollector()
                             try
-                                chars.Add(result1)
-                                chars.Add(result2)
-                                chars.Add(result3)
-                                chars.Add(result4)
+                                chars.AddInitial(result1, result2, result3, result4, reply.Result.Length)
                                 chars.Add(reply.Result)
                                 error <- reply.Error
                                 stateTag <- stream.StateTag
@@ -835,10 +832,7 @@ let
                         if reply.Status = Ok then
                             let mutable chars = CharCollector()
                             try
-                                chars.Add(result1)
-                                chars.Add(result2)
-                                chars.Add(result3)
-                                chars.Add(result4)
+                                chars.AddInitial(result1, result2, result3, result4, reply.Result.Length)
                                 while reply.Status = Ok do
                                     chars.Add(reply.Result)
                                     error0 <- error

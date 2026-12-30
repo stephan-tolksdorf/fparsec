@@ -609,6 +609,12 @@ let testMany() =
     try stringsSepBy (preturn "1") (preturn ";") stream |> ignore; Fail()
     with :? System.InvalidOperationException  -> ()
 
+    // The collector starts with four strings and reserves space for the fifth.
+    let piece = satisfy ((<>) ',') |>> function '0' -> "" | c -> string c
+    manyStrings piece |> ROk "00000"   5 ""
+    manyStrings piece |> ROk "0000a"   5 "a"
+    stringsSepBy piece (pstring ",") |> ROkE "0,a,0,b" 7 ",a,,b" (expectedString ",")
+
 
 /// The buffers for the chars of these strings must grow while the strings are parsed.
 let testLongStrings() =
