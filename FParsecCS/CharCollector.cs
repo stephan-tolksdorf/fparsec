@@ -65,7 +65,10 @@ internal ref struct CharCollector {
     }
 
     private void Grow(int minLength) {
-        char[] array = ArrayPool<char>.Shared.Rent(Math.Max(minLength, Math.Max(2*Buffer.Length, MinArrayLength)));
+        uint length = Math.Max((uint)minLength, Math.Max(2u*(uint)Buffer.Length, MinArrayLength));
+        // The checked cast also catches a negative minLength from an overflow in Add.
+        int arrayLength = checked((int)length);
+        char[] array = ArrayPool<char>.Shared.Rent(arrayLength);
         Buffer.CopyTo(array);
         ReleaseBuffer();
         Buffer = array;
