@@ -1098,9 +1098,11 @@ public unsafe class CharStream : IDisposable {
         return ReadFrom(indexOfFirstChar.Ptr, block);
     }
 
-    /// <summary>Like ReadFrom, but doesn't copy the chars if they are still in the buffer.
-    /// The span is only valid until the stream is used again.</summary>
-    internal ReadOnlySpan<char> PeekFrom(CharStreamIndexToken indexOfFirstChar) {
+    /// <summary>Like ReadFrom, but the span may refer to the stream's mutable buffer.
+    /// Use the span only until the next stream operation, which may overwrite the buffer
+    /// even if the stream index stays the same. In the Low Trust Edition the span
+    /// always refers to an immutable string.</summary>
+    internal ReadOnlySpan<char> DangerousReadAsSpanFrom(CharStreamIndexToken indexOfFirstChar) {
         char* ptr = indexOfFirstChar.Ptr;
         if (ptr != null && ptr < Ptr && indexOfFirstChar.Block == Block)
             return new ReadOnlySpan<char>(ptr, (int)Buffer.PositiveDistance(ptr, Ptr));

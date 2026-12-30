@@ -1173,7 +1173,9 @@ let pfloat : Parser<float,'u> =
                         #if NETSTANDARD2_0
                             System.Double.Parse(stream.ReadFrom(index0), NumberStyles.Float, CultureInfo.InvariantCulture)
                         #else
-                            System.Double.Parse(stream.PeekFrom(index0), NumberStyles.Float, CultureInfo.InvariantCulture)
+                            // In the Low Trust Edition the span safely refers to an immutable string.
+                            // In the Big Data Edition we must consume it before the next stream operation.
+                            System.Double.Parse(stream.DangerousReadAsSpanFrom(index0), NumberStyles.Float, CultureInfo.InvariantCulture)
                         #endif
                         elif (flags &&& NLF.IsHexadecimal) <> NLF.None then
                             floatOfHexString (stream.ReadFrom(index0))

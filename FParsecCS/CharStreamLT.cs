@@ -407,8 +407,10 @@ public class CharStream : IDisposable {
         return ReadFrom(idx);
     }
 
-    /// <summary>Like ReadFrom, but doesn't copy the chars. The span is only valid until the stream is used again.</summary>
-    internal ReadOnlySpan<char> PeekFrom(CharStreamIndexToken indexToken) {
+    /// <summary>Like ReadFrom, but returns a span over the input string.
+    /// This is safe in the Low Trust Edition because the string is immutable.
+    /// In the Big Data Edition the next stream operation may overwrite the buffer.</summary>
+    internal ReadOnlySpan<char> DangerousReadAsSpanFrom(CharStreamIndexToken indexToken) {
         int idx0 = indexToken.Idx;
         return String.AsSpan(idx0, (Idx >= 0 ? Idx : IndexEnd) - idx0);
     }
