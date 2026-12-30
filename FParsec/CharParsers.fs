@@ -5,6 +5,7 @@
 module FParsec.CharParsers
 
 open System.Diagnostics
+open System.Globalization
 open System.Text
 open System.Text.RegularExpressions
 open System.Runtime.CompilerServices // for MethodImplAttribute
@@ -1164,27 +1165,26 @@ let pfloat : Parser<float,'u> =
         let mutable error = NoErrorMessages
         let flags = skipNumberLiteral NLO.DefaultFloat Errors.ExpectedFloatingPointNumber stream &error
         if flags <> NLF.None then
-            let infinity = if (flags &&& NLF.HasMinusSign) <> NLF.None then System.Double.NegativeInfinity
-                           else System.Double.PositiveInfinity
+            let inline infinity () =
+                if (flags &&& NLF.HasMinusSign) <> NLF.None then System.Double.NegativeInfinity
+                else System.Double.PositiveInfinity
             try
                 let d = if (flags &&& NLF.IsDecimal) <> NLF.None then
                         #if NETSTANDARD2_0
-                            System.Double.Parse(stream.ReadFrom(index0), System.Globalization.CultureInfo.InvariantCulture)
+                            System.Double.Parse(stream.ReadFrom(index0), NumberStyles.Float, CultureInfo.InvariantCulture)
                         #else
-                            System.Double.Parse(stream.PeekFrom(index0),
-                                                System.Globalization.NumberStyles.Float ||| System.Globalization.NumberStyles.AllowThousands,
-                                                System.Globalization.CultureInfo.InvariantCulture)
+                            System.Double.Parse(stream.PeekFrom(index0), NumberStyles.Float, CultureInfo.InvariantCulture)
                         #endif
                         elif (flags &&& NLF.IsHexadecimal) <> NLF.None then
                             floatOfHexString (stream.ReadFrom(index0))
                         elif (flags &&& NLF.IsInfinity) <> NLF.None then
-                            infinity
+                            infinity ()
                         else
                             System.Double.NaN
                 Reply(d)
             with
             | :? System.OverflowException ->
-                Reply(infinity)
+                Reply(infinity ())
             | :? System.FormatException ->
                 stream.Skip(-stream.ReadFrom(index0).Length)
                 Reply(FatalError, messageError "The floating-point number has an invalid format (this error is unexpected, please report this error message to fparsec@quanttec.com).")
