@@ -618,8 +618,9 @@ val numberLiteralE:    NumberLiteralOptions -> errorInCaseNoLiteralFound: ErrorM
 ///
 /// The parser fails
 /// without consuming input, if not at least one digit (including the '0' in "0x") can be parsed,
-/// after consuming input, if no digit comes after an exponent marker or no hex digit comes after "0x",
-/// after consuming input, if the value represented by the input string (after rounding) is greater than `System.Double.MaxValue` or less than `System.Double.MinValue`.
+/// after consuming input, if no digit comes after an exponent marker or no hex digit comes after "0x".
+///
+/// Values that can't be represented as a finite `float` after rounding are parsed as plus or minus infinity.
 val pfloat: Parser<float,'u>
 
 
