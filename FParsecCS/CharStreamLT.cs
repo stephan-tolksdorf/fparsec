@@ -730,14 +730,11 @@ public class CharStream : IDisposable {
     }
 
     private bool EqualsCaseFoldedAt(int idx, string caseFoldedChars) {
-        return    caseFoldedChars.Length == 0
-               || (   CaseFoldTable.FoldedChars[String[idx]] == caseFoldedChars[0]
-                   && RestEqualsCaseFoldedAt(idx, caseFoldedChars));
-    }
-    private bool RestEqualsCaseFoldedAt(int idx, string caseFoldedChars) {
-        char[] cftable = CaseFoldTable.FoldedChars;
+        if (caseFoldedChars.Length == 0) return true;
+        char[] table = CaseFoldTable.FoldedChars;
+        if (caseFoldedChars[0] != table[String[idx]]) return false;
         for (int i = 1; i < caseFoldedChars.Length; ++i)
-            if (caseFoldedChars[i] != cftable[String[idx + i]]) return false;
+            if (caseFoldedChars[i] != table[String[idx + i]]) return false;
         return true;
     }
 
