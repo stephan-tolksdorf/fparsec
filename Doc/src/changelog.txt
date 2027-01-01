@@ -1,6 +1,13 @@
 ﻿[section Changelog]
 [no-subsection-numbers]
 
+[section#unreleased Unreleased]
+- Theodore Tsirpanis [url "https://github.com/stephan-tolksdorf/fparsec/pull/113" restored] .NET Framework compatibility for the Low-Trust edition by removing the `AllowPartiallyTrustedCallers` and `SecurityTransparent` assembly attributes. He also added .NET Framework 4.8 to the test matrix.
+- Andrii Chebukin [url "https://github.com/stephan-tolksdorf/fparsec/pull/118" added] .NET 10 assemblies to the FParsec NuGet package alongside the .NET Standard 2.0 and 2.1 assemblies. The samples and tests now target .NET 10. The test suite also runs on .NET 11.
+- Andrii Chebukin [url "https://github.com/stephan-tolksdorf/fparsec/pull/119" contributed] benchmarks for `CharStream` methods, individual parsers and complete grammars. The benchmarks compare execution times and memory allocations across FParsec versions.
+- Documented that the Big Data Edition is currently unsupported on modern .NET and suspended NuGet packaging for this edition.
+[/section]
+
 [section#v2_0 Version 2.0, 2022-11-01]
 - Dropped support for .NET Framework 4.5 and PCL and switched to using .NET 6.
 - Changed NuGet build to always enable code signing. [url "https://github.com/stephan-tolksdorf/fparsec/pull/55" Contributed] by Radek Krahl -- thanks Radek!
