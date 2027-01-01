@@ -267,6 +267,8 @@ public class OperatorPrecedenceParser<TTerm, TAfterString, TUserState> : FSharpF
     /// <summary>Can not be readonly because it is passed as as a ref (for performance reasons), but it is never mutated.</summary>
     private OperatorData ZeroPrecedenceOperatorData = new OperatorData{Operator = Operator<TTerm, TAfterString, TUserState>.ZeroPrecedenceOperator};
 
+    private readonly ErrorMessageList.MergeCache MergeCache = new ErrorMessageList.MergeCache();
+
     public FSharpFunc<CharStream<TUserState>, Reply<TTerm>> TermParser { get; set; }
 
     public FSharpFunc<
@@ -485,8 +487,8 @@ public class OperatorPrecedenceParser<TTerm, TAfterString, TUserState> : FSharpF
         var stateTag = stream.StateTag;
         reply = TermParser.Invoke(stream); // <-- this is where we parse the terms
         if (stateTag == stream.StateTag) {
-            error = ErrorMessageList.Merge(error, reply.Error);
-            if (PrefixOpCount != 0) error = ErrorMessageList.Merge(error, Errors.ExpectedPrefixOperator);
+            error = MergeCache.Merge(error, reply.Error);
+            if (PrefixOpCount != 0) error = MergeCache.Merge(error, Errors.ExpectedPrefixOperator);
             reply.Error = error;
         }
         if (reply.Status != ReplyStatus.Ok) goto ReturnNull;
@@ -508,7 +510,7 @@ public class OperatorPrecedenceParser<TTerm, TAfterString, TUserState> : FSharpF
             }
             HandlePossibleConflict(ref prevOpData, op, ref reply, stream);
         } else {
-            error = ErrorMessageList.Merge(reply.Error, ExpectedInfixOrPostfixOperator);
+            error = MergeCache.Merge(reply.Error, ExpectedInfixOrPostfixOperator);
             reply.Error = error;
         }
     ReturnNull:
@@ -651,7 +653,7 @@ public class OperatorPrecedenceParser<TTerm, TAfterString, TUserState> : FSharpF
                             goto ReturnNull;
                         }
                     } else {
-                        reply.Error = ErrorMessageList.Merge(reply.Error, ExpectedInfixOrPostfixOperator);
+                        reply.Error = MergeCache.Merge(reply.Error, ExpectedInfixOrPostfixOperator);
                         break;
                     }
                 }
@@ -675,7 +677,7 @@ public class OperatorPrecedenceParser<TTerm, TAfterString, TUserState> : FSharpF
                     // backtrack
                     stream.Seek(opData.IndexToken);
                     stream.StateTag -= 2;
-                    reply.Error = ErrorMessageList.Merge(reply.Error, ExpectedInfixOrPostfixOperator);
+                    reply.Error = MergeCache.Merge(reply.Error, ExpectedInfixOrPostfixOperator);
                 } else {
                     reply.Error  = asReply.Error;
                     reply.Status = asReply.Status;
@@ -720,7 +722,7 @@ public class OperatorPrecedenceParser<TTerm, TAfterString, TUserState> : FSharpF
         } else if (asReply.Status == ReplyStatus.Error && stateTag == stream.StateTag) {
             // backtrack and ignore the operator
             stream.BacktrackTo(ref state);
-            reply.Error = ErrorMessageList.Merge(reply.Error, ExpectedInfixOrPostfixOperator);
+            reply.Error = MergeCache.Merge(reply.Error, ExpectedInfixOrPostfixOperator);
         } else {
             // report AfterStringParser error instead of conflict
             reply.Error  = asReply.Error;

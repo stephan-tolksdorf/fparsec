@@ -13,92 +13,83 @@ public sealed class ErrorMessageList : IEquatable<ErrorMessageList> {
     public readonly ErrorMessage Head;
     public readonly ErrorMessageList Tail;
 
-    /// <summary>The cached results of merges with this list (see the Merge method).
-    /// This field is null if the list has not been merged yet.</summary>
-    private MergeResult MergeResults;
-
     public ErrorMessageList(ErrorMessage head, ErrorMessageList tail) {
-        // throws a NullReferenceException if head is null
-        if (head.Type > ErrorMessageType.Message || ((object)tail != null && tail.MergeResults == MergeResult.NeverCache))
-            MergeResults = MergeResult.NeverCache;
+        var throwNullReferenceExceptionIfHeadIsNull = head.Type;
         Head = head;
         Tail = tail;
     }
 
-    public ErrorMessageList(ErrorMessage message) : this(message, (ErrorMessageList)null) {}
+    public ErrorMessageList(ErrorMessage message) {
+        var throwNullReferenceExceptionIfMessageIsNull = message.Type;
+        Head = message;
+    }
 
-    public ErrorMessageList(ErrorMessage message1, ErrorMessage message2)
-           : this(message1, new ErrorMessageList(message2)) {}
+    public ErrorMessageList(ErrorMessage message1, ErrorMessage message2) {
+        var throwNullReferenceExceptionIfMessage1IsNull = message1.Type;
+        Head = message1;
+        Tail = new ErrorMessageList(message2);
+    }
 
-    /// <summary>Returns a list with the messages of both lists.</summary>
-    /// <remarks>
-    /// Parsers mostly merge the same lists over and over again, because the lists with the messages for
-    /// a failed alternative are normally created only once, when the parser is constructed. The merged lists are
-    /// almost always thrown away, since the next alternative succeeds. The lists cache the results of their merges,
-    /// because the merged lists would otherwise account for most of the memory that a typical grammar allocates.
-    /// </remarks>
     public static ErrorMessageList Merge(ErrorMessageList list1, ErrorMessageList list2) {
         if ((object)list1 == null) return list2;
-        if ((object)list2 == null) return list1;
-        return    MergeResult.Find(list1.MergeResults, list1, list2)
-               ?? MergeResult.Find(list2.MergeResults, list1, list2)
-               ?? MergeContinue(list1, list2);
+        return MergeContinue(list1, list2);
     }
-
     private static ErrorMessageList MergeContinue(ErrorMessageList list1, ErrorMessageList list2) {
-        var merged = list1;
-        for (var list = list2; (object)list != null; list = list.Tail)
-            merged = new ErrorMessageList(list.Head, merged);
-        MergeResult.Add(list1, list2, merged);
-        return merged;
+        while ((object)list2 != null) {
+            list1 = new ErrorMessageList(list2.Head, list1);
+            list2 = list2.Tail;
+        }
+        return list1;
     }
 
-    /// <summary>An immutable linked list with the results of previous merges. Parsers can be used by multiple threads
-    /// at the same time. In the worst case a result that was added by another thread gets lost.</summary>
+    // Both operands' messages occur in the result. Limit their total size and
+    // skip NestedError, CompoundError and Other, which can reference user state.
+    private static bool CanCache(ErrorMessageList list) {
+        int messagesLeft = 32, charsLeft = 1024;
+        for (; (object)list != null; list = list.Tail) {
+            var m = list.Head;
+            if (--messagesLeft < 0 || m.Type > ErrorMessageType.Message) return false;
+            if (m.String != null && (charsLeft -= m.String.Length) < 0) return false;
+        }
+        return true;
+    }
+
+    // Parsers often merge the same two lists when trying alternatives. Keep
+    // the cache on the parser, since a cache on an input list could keep an
+    // unbounded chain of other lists and their caches alive.
     private sealed class MergeResult {
-        private const int MaxCount = 8;
+        internal readonly ErrorMessageList Left, Right, Result;
+        internal readonly MergeResult Next;
+        internal readonly int Count;
 
-        /// <summary>Marks lists that have been merged before, i.e. that aren't just temporary lists.</summary>
-        private static readonly MergeResult Empty = new MergeResult(null, null, null, null, 0);
-
-        /// <summary>Marks lists with messages that reference a user state or another user defined object.
-        /// Caching these lists would extend the lifetime of the referenced objects.</summary>
-        internal static readonly MergeResult NeverCache = new MergeResult(null, null, null, null, 0);
-
-        private readonly ErrorMessageList List1;
-        private readonly ErrorMessageList List2;
-        private readonly ErrorMessageList Merged;
-        private readonly MergeResult Next;
-        private readonly int Count;
-
-        private MergeResult(ErrorMessageList list1, ErrorMessageList list2, ErrorMessageList merged, MergeResult next, int count) {
-            List1 = list1;
-            List2 = list2;
-            Merged = merged;
+        internal MergeResult(ErrorMessageList a, ErrorMessageList b, ErrorMessageList result, MergeResult next) {
+            Left = a;
+            Right = b;
+            Result = result;
             Next = next;
-            Count = count;
+            Count = (next?.Count ?? 0) + 1;
         }
+    }
 
-        internal static ErrorMessageList Find(MergeResult results, ErrorMessageList list1, ErrorMessageList list2) {
-            for (var r = results; r != null; r = r.Next)
-                if ((object)r.List1 == (object)list1 && (object)r.List2 == (object)list2) return r.Merged;
-            return null;
-        }
+    internal sealed class MergeCache {
+        internal const int MaxCount = 16;
 
-        internal static void Add(ErrorMessageList list1, ErrorMessageList list2, ErrorMessageList merged) {
-            var results1 = list1.MergeResults;
-            var results2 = list2.MergeResults;
-            if (results1 == null) list1.MergeResults = Empty;
-            if (results2 == null) list2.MergeResults = Empty;
-            if (results1 == null || results2 == null || results1 == NeverCache || results2 == NeverCache) return;
-            // The messages of e.g. a whitespace parser get merged with those of many other parsers,
-            // so the result is stored in the list that hasn't been merged with so many different lists.
-            if (results1.Count <= results2.Count) {
-                if (results1.Count < MaxCount)
-                    list1.MergeResults = new MergeResult(list1, list2, merged, results1, results1.Count + 1);
-            } else if (results2.Count < MaxCount) {
-                list2.MergeResults = new MergeResult(list1, list2, merged, results2, results2.Count + 1);
+        // Publish immutable entries. Concurrent parsers can lose an insertion,
+        // but readers always see the operands and result together.
+        private volatile MergeResult First;
+
+        internal ErrorMessageList Merge(ErrorMessageList a, ErrorMessageList b) {
+            if ((object)a == null) return b;
+            if ((object)b == null) return a;
+            var first = First;
+            for (var e = first; e != null; e = e.Next) {
+                if (ReferenceEquals(e.Left, a) && ReferenceEquals(e.Right, b))
+                    return e.Result;
             }
+            var result = MergeContinue(a, b);
+            if ((first == null || first.Count < MaxCount) && CanCache(result))
+                First = new MergeResult(a, b, result, first);
+            return result;
         }
     }
 

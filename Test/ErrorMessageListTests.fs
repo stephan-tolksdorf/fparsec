@@ -2,78 +2,81 @@
 
 module FParsec.Test.ErrorMessageListTests
 
+open System
 open System.Threading.Tasks
-
 open FParsec
 open FParsec.Error
 open FParsec.Test.Test
 
-let messageList (messages: ErrorMessage list) =
-    List.foldBack (fun (message: ErrorMessage) (tail: ErrorMessageList) -> ErrorMessageList(message, tail)) messages NoErrorMessages
-
+// ErrorMessageList.Equals ignores order and duplicates.
 let rec toList (messages: ErrorMessageList) =
     if isNull messages then []
     else messages.Head :: toList messages.Tail
 
-/// The equality comparison for ErrorMessageLists ignores the order of the messages.
-let equalInOrder (messages: ErrorMessage list) (list: ErrorMessageList) =
-    toList list |> Equal messages
+let failing errors : Parser<unit,unit> = fun _ -> Reply(Error, errors)
 
-let merge list1 list2 = ErrorMessageList.Merge(list1, list2)
-
-let testMerge() =
+let testMergeCache() =
+    let cache = ErrorMessageList.MergeCache()
     let e i = Expected(string i) :> ErrorMessage
-    let list12, list34 = messageList [e 1; e 2], messageList [e 3; e 4]
+    let a, b = ErrorMessageList(e 1, e 2), ErrorMessageList(e 3, e 4)
+    let c = ErrorMessageList(e 4, e 3) // equal to b, in a different order
+    cache.Merge(NoErrorMessages, NoErrorMessages) |> ReferenceEqual NoErrorMessages
+    cache.Merge(a, NoErrorMessages) |> ReferenceEqual a
+    cache.Merge(NoErrorMessages, a) |> ReferenceEqual a
+    for _ in 1 .. 2 do
+        cache.Merge(a, b) |> toList |> Equal [e 4; e 3; e 1; e 2]
+        cache.Merge(a, c) |> toList |> Equal [e 3; e 4; e 1; e 2]
+        cache.Merge(b, a) |> toList |> Equal [e 2; e 1; e 3; e 4]
+        cache.Merge(a, a) |> toList |> Equal [e 2; e 1; e 1; e 2]
 
-    merge NoErrorMessages NoErrorMessages |> ReferenceEqual NoErrorMessages
-    merge list12 NoErrorMessages |> ReferenceEqual list12
-    merge NoErrorMessages list12 |> ReferenceEqual list12
+    // A cached result can be an operand in the next merge.
+    let p, q = failing a, failing b
+    use stream = new CharStream<unit>("", 0, 0)
+    for parser in [p <|> q <|> p; choice [p; q; p]] do
+        let first = (parser stream).Error
+        GC.Collect()
+        (parser stream).Error |> ReferenceEqual first
 
-    // The result doesn't depend on whether the lists have been merged before.
-    for i in 1 .. 4 do
-        merge list12 list34 |> equalInOrder [e 4; e 3; e 1; e 2]
-        merge list34 list12 |> equalInOrder [e 2; e 1; e 3; e 4]
-        merge list12 list12 |> equalInOrder [e 2; e 1; e 1; e 2]
-        merge (merge list12 list34) list12 |> equalInOrder [e 2; e 1; e 4; e 3; e 1; e 2]
+    let cache = ErrorMessageList.MergeCache()
+    for i in 1 .. ErrorMessageList.MergeCache.MaxCount + 1 do
+        let b = expected (string i)
+        let first = cache.Merge(a, b)
+        let second = cache.Merge(a, b)
+        toList second |> Equal [e i; e 1; e 2]
+        Object.ReferenceEquals(first, second) |> Equal (i <= ErrorMessageList.MergeCache.MaxCount)
 
-    // Lists that are repeatedly merged with each other cache the result.
-    merge list12 list34 |> ReferenceEqual (merge list12 list34)
-
-    // Every list only caches a limited number of results.
-    let lists = Array.init 40 (fun i -> messageList [e i])
-    for n in 1 .. 3 do
-        for i in 0 .. lists.Length - 1 do
-            for j in 0 .. lists.Length - 1 do
-                merge lists[i] lists[j] |> equalInOrder [e j; e i]
-
-let testThatListsWithUserObjectsAreNotCached() =
+let testCacheEligibility() =
     let position = Position("", 0L, 1L, 1L)
-    let list = expected "1"
-    let expected1, expected4 = Expected "1" :> ErrorMessage, Expected "4" :> ErrorMessage
-    for message in [ NestedError(position, null, expected "2") :> ErrorMessage
-                     CompoundError("2", position, null, expected "3")
-                     OtherErrorMessage(obj()) ] do
-        let list2 = messageList [message]
-        let list3 = messageList [expected4; message]
-        for i in 1 .. 4 do
-            merge list list2 |> equalInOrder [message; expected1]
-            merge list3 list |> equalInOrder [expected1; expected4; message]
-        System.Object.ReferenceEquals(merge list list2, merge list list2) |> False
-        System.Object.ReferenceEquals(merge list3 list, merge list3 list) |> False
-        // lists that were created by merging such a list aren't cached either
-        let merged = merge list list2
-        merge merged list |> ignore
-        System.Object.ReferenceEquals(merge merged list, merge merged list) |> False
+    let state = obj()
+    let a = expected "a"
+    let rec messages n =
+        if n = 0 then NoErrorMessages
+        else ErrorMessageList(a.Head, messages (n - 1))
+    let check cacheable b =
+        let cache = ErrorMessageList.MergeCache()
+        let first = cache.Merge(a, b)
+        let second = cache.Merge(a, b)
+        toList second |> Equal (toList (mergeErrors a b))
+        Object.ReferenceEquals(first, second) |> Equal cacheable
+    check true (messages 31)
+    check false (messages 32)
+    check true (expected (String('x', 1023)))
+    check false (expected (String('x', 1024)))
+    check true (messageError "message")
+    for m in [ NestedError(position, state, a) :> ErrorMessage
+               CompoundError("label", position, state, a) :> ErrorMessage
+               OtherErrorMessage(state) :> ErrorMessage ] do
+        check false (ErrorMessageList(a.Head, m))
 
 let testParallelMerges() =
-    let messages = Array.init 20 (fun i -> Expected(string i) :> ErrorMessage)
-    let lists = messages |> Array.map (fun message -> messageList [message])
+    let cache = ErrorMessageList.MergeCache()
+    let lists = Array.init 20 (fun i -> expected (string i))
     Parallel.For(0, 20000, fun k ->
-        let i, j = k%lists.Length, (k/lists.Length)%lists.Length
-        merge lists[i] lists[j] |> equalInOrder [messages[j]; messages[i]]
+        let a, b = lists[k%lists.Length], lists[(k/lists.Length)%lists.Length]
+        cache.Merge(a, b) |> toList |> Equal [b.Head; a.Head]
     ) |> ignore
 
 let run() =
-    testMerge()
-    testThatListsWithUserObjectsAreNotCached()
+    testMergeCache()
+    testCacheEligibility()
     testParallelMerges()

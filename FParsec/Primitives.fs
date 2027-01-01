@@ -31,6 +31,7 @@ let pzero : Parser<_,_> = fun stream -> Reply()
 // ---------------------------
 
 let (>>=) (p: Parser<'a,'u>) (f: 'a -> Parser<'b,'u>) =
+    let cache = ErrorMessageList.MergeCache()
     match box f with
     // optimization for uncurried functions
     | :? OptimizedClosures.FSharpFunc<'a, CharStream<'u>, Reply<'b>> as optF ->
@@ -44,7 +45,7 @@ let (>>=) (p: Parser<'a,'u>) (f: 'a -> Parser<'b,'u>) =
                     let stateTag1 = stream.StateTag
                     let mutable reply2 = optF.Invoke(reply1.Result, stream)
                     if stateTag1 = stream.StateTag then
-                        reply2.Error <- mergeErrors reply2.Error reply1.Error
+                        reply2.Error <- cache.Merge(reply2.Error, reply1.Error)
                     reply2
             else
                 Reply(reply1.Status, reply1.Error)
@@ -60,7 +61,7 @@ let (>>=) (p: Parser<'a,'u>) (f: 'a -> Parser<'b,'u>) =
                     let stateTag1 = stream.StateTag
                     let mutable reply2 = p2 stream
                     if stateTag1 = stream.StateTag then
-                        reply2.Error <- mergeErrors reply2.Error reply1.Error
+                        reply2.Error <- cache.Merge(reply2.Error, reply1.Error)
                     reply2
             else
                 Reply(reply1.Status, reply1.Error)
@@ -71,6 +72,7 @@ let (>>%) (p: Parser<'a,'u>) x =
         Reply(reply.Status, x, reply.Error)
 
 let (>>.) (p: Parser<'a,'u>) (q: Parser<'b,'u>) =
+    let cache = ErrorMessageList.MergeCache()
     fun stream ->
         let mutable reply1 = p stream
         if reply1.Status = Ok then
@@ -81,12 +83,13 @@ let (>>.) (p: Parser<'a,'u>) (q: Parser<'b,'u>) =
                 let stateTag1 = stream.StateTag
                 let mutable reply2 = q stream
                 if stateTag1 = stream.StateTag then
-                    reply2.Error <- mergeErrors reply2.Error reply1.Error
+                    reply2.Error <- cache.Merge(reply2.Error, reply1.Error)
                 reply2
         else
             Reply(reply1.Status, reply1.Error)
 
 let (.>>) (p: Parser<'a,'u>) (q: Parser<'b,'u>) =
+    let cache = ErrorMessageList.MergeCache()
     fun stream ->
         let mutable reply1 = p stream
         if reply1.Status = Ok then
@@ -94,20 +97,21 @@ let (.>>) (p: Parser<'a,'u>) (q: Parser<'b,'u>) =
             let reply2 = q stream
             let error = if isNull reply1.Error then reply2.Error
                         elif stateTag1 <> stream.StateTag then reply2.Error
-                        else mergeErrors reply2.Error reply1.Error
+                        else cache.Merge(reply2.Error, reply1.Error)
             reply1.Error  <- error
             reply1.Status <- reply2.Status
         reply1
 
 
 let (.>>.) (p: Parser<'a,'u>) (q: Parser<'b,'u>) =
+    let cache = ErrorMessageList.MergeCache()
     fun stream ->
         let reply1 = p stream
         if reply1.Status = Ok then
             let stateTag1 = stream.StateTag
             let reply2 = q stream
             let error = if stateTag1 <> stream.StateTag then reply2.Error
-                        else mergeErrors reply1.Error reply2.Error
+                        else cache.Merge(reply1.Error, reply2.Error)
             let result = if reply2.Status = Ok then (reply1.Result, reply2.Result)
                          else Unchecked.defaultof<_>
             Reply(reply2.Status, result, error)
@@ -115,6 +119,7 @@ let (.>>.) (p: Parser<'a,'u>) (q: Parser<'b,'u>) =
             Reply(reply1.Status, reply1.Error)
 
 let between (popen: Parser<_,'u>) (pclose: Parser<_,'u>) (p: Parser<_,'u>) =
+    let cache = ErrorMessageList.MergeCache()
     fun stream ->
         let reply1 = popen stream
         if reply1.Status = Ok then
@@ -125,15 +130,15 @@ let between (popen: Parser<_,'u>) (pclose: Parser<_,'u>) (p: Parser<_,'u>) =
                 let reply3 = pclose stream
                 let error = if stateTag2 <> stream.StateTag then reply3.Error
                             else
-                                let error2 = mergeErrors reply2.Error reply3.Error
+                                let error2 = cache.Merge(reply2.Error, reply3.Error)
                                 if stateTag1 <> stateTag2 then error2
-                                else mergeErrors reply1.Error error2
+                                else cache.Merge(reply1.Error, error2)
                 reply2.Error  <- error
                 reply2.Status <- reply3.Status
                 reply2
             else
                 let error = if stateTag1 <> stream.StateTag then reply2.Error
-                            else mergeErrors reply1.Error reply2.Error
+                            else cache.Merge(reply1.Error, reply2.Error)
                 reply2.Error <- error
                 reply2
         else
@@ -147,6 +152,7 @@ let (|>>) (p: Parser<'a,'u>) f =
               reply.Error)
 
 let pipe2 (p1: Parser<'a,'u>) (p2: Parser<'b,'u>) f =
+    let cache = ErrorMessageList.MergeCache()
     let optF = OptimizedClosures.FSharpFunc<_,_,_>.Adapt(f)
     fun stream ->
         let mutable reply = Reply()
@@ -156,7 +162,7 @@ let pipe2 (p1: Parser<'a,'u>) (p2: Parser<'b,'u>) f =
             let stateTag1 = stream.StateTag
             let reply2 = p2 stream
             error <- if stateTag1 <> stream.StateTag then reply2.Error
-                     else mergeErrors error reply2.Error
+                     else cache.Merge(error, reply2.Error)
             if reply2.Status = Ok then
                  reply.Result <- optF.Invoke(reply1.Result, reply2.Result)
                  reply.Status <- Ok
@@ -166,6 +172,7 @@ let pipe2 (p1: Parser<'a,'u>) (p2: Parser<'b,'u>) f =
         reply
 
 let pipe3 (p1: Parser<'a,'u>) (p2: Parser<'b,'u>) (p3: Parser<'c,'u>) f =
+    let cache = ErrorMessageList.MergeCache()
     let optF = OptimizedClosures.FSharpFunc<_,_,_,_>.Adapt(f)
     fun stream ->
         let mutable reply = Reply()
@@ -175,12 +182,12 @@ let pipe3 (p1: Parser<'a,'u>) (p2: Parser<'b,'u>) (p3: Parser<'c,'u>) f =
             let stateTag1 = stream.StateTag
             let reply2 = p2 stream
             error <- if stateTag1 <> stream.StateTag then reply2.Error
-                     else mergeErrors error reply2.Error
+                     else cache.Merge(error, reply2.Error)
             if reply2.Status = Ok then
                 let stateTag2 = stream.StateTag
                 let reply3 = p3 stream
                 error <- if stateTag2 <> stream.StateTag then reply3.Error
-                         else mergeErrors error reply3.Error
+                         else cache.Merge(error, reply3.Error)
                 if reply3.Status = Ok then
                      reply.Result <- optF.Invoke(reply1.Result, reply2.Result, reply3.Result)
                      reply.Status <- Ok
@@ -191,6 +198,7 @@ let pipe3 (p1: Parser<'a,'u>) (p2: Parser<'b,'u>) (p3: Parser<'c,'u>) f =
         reply
 
 let pipe4 (p1: Parser<'a,'u>) (p2: Parser<'b,'u>) (p3: Parser<'c,'u>) (p4: Parser<'d,'u>) f =
+    let cache = ErrorMessageList.MergeCache()
     let optF = OptimizedClosures.FSharpFunc<_,_,_,_,_>.Adapt(f)
     fun stream ->
         let mutable reply = Reply()
@@ -200,17 +208,17 @@ let pipe4 (p1: Parser<'a,'u>) (p2: Parser<'b,'u>) (p3: Parser<'c,'u>) (p4: Parse
             let stateTag1 = stream.StateTag
             let reply2 = p2 stream
             error <- if stateTag1 <> stream.StateTag then reply2.Error
-                     else mergeErrors error reply2.Error
+                     else cache.Merge(error, reply2.Error)
             if reply2.Status = Ok then
                 let stateTag2 = stream.StateTag
                 let reply3 = p3 stream
                 error <- if stateTag2 <> stream.StateTag then reply3.Error
-                         else mergeErrors error reply3.Error
+                         else cache.Merge(error, reply3.Error)
                 if reply3.Status = Ok then
                     let stateTag3 = stream.StateTag
                     let reply4 = p4 stream
                     error <- if stateTag3 <> stream.StateTag then reply4.Error
-                             else mergeErrors error reply4.Error
+                             else cache.Merge(error, reply4.Error)
                     if reply4.Status = Ok then
                          reply.Result <- optF.Invoke(reply1.Result, reply2.Result, reply3.Result, reply4.Result)
                          reply.Status <- Ok
@@ -222,6 +230,7 @@ let pipe4 (p1: Parser<'a,'u>) (p2: Parser<'b,'u>) (p3: Parser<'c,'u>) (p4: Parse
         reply
 
 let pipe5 (p1: Parser<'a,'u>) (p2: Parser<'b,'u>) (p3: Parser<'c,'u>) (p4: Parser<'d,'u>) (p5: Parser<'e,'u>) f =
+    let cache = ErrorMessageList.MergeCache()
     let optF = OptimizedClosures.FSharpFunc<_,_,_,_,_,_>.Adapt(f)
     fun stream ->
         let mutable reply = Reply()
@@ -231,22 +240,22 @@ let pipe5 (p1: Parser<'a,'u>) (p2: Parser<'b,'u>) (p3: Parser<'c,'u>) (p4: Parse
             let stateTag1 = stream.StateTag
             let reply2 = p2 stream
             error <- if stateTag1 <> stream.StateTag then reply2.Error
-                     else mergeErrors error reply2.Error
+                     else cache.Merge(error, reply2.Error)
             if reply2.Status = Ok then
                 let stateTag2 = stream.StateTag
                 let reply3 = p3 stream
                 error <- if stateTag2 <> stream.StateTag then reply3.Error
-                         else mergeErrors error reply3.Error
+                         else cache.Merge(error, reply3.Error)
                 if reply3.Status = Ok then
                     let stateTag3 = stream.StateTag
                     let reply4 = p4 stream
                     error <- if stateTag3 <> stream.StateTag then reply4.Error
-                             else mergeErrors error reply4.Error
+                             else cache.Merge(error, reply4.Error)
                     if reply4.Status = Ok then
                         let stateTag4 = stream.StateTag
                         let reply5 = p5 stream
                         error <- if stateTag4 <> stream.StateTag then reply5.Error
-                                 else mergeErrors error reply5.Error
+                                 else cache.Merge(error, reply5.Error)
                         if reply5.Status = Ok then
                              reply.Result <- optF.Invoke(reply1.Result, reply2.Result, reply3.Result, reply4.Result, reply5.Result)
                              reply.Status <- Ok
@@ -264,6 +273,7 @@ let pipe5 (p1: Parser<'a,'u>) (p2: Parser<'b,'u>) (p3: Parser<'c,'u>) (p4: Parse
 // -----------------------------------------------
 
 let (<|>) (p1: Parser<'a,'u>) (p2: Parser<'a,'u>) : Parser<'a,'u> =
+    let cache = ErrorMessageList.MergeCache()
     fun stream ->
         let mutable stateTag = stream.StateTag
         let mutable reply = p1 stream
@@ -271,10 +281,11 @@ let (<|>) (p1: Parser<'a,'u>) (p2: Parser<'a,'u>) : Parser<'a,'u> =
             let error = reply.Error
             reply <- p2 stream
             if stateTag = stream.StateTag then
-                reply.Error <- mergeErrors reply.Error error
+                reply.Error <- cache.Merge(reply.Error, error)
         reply
 
 let choice (ps: seq<Parser<'a,'u>>)  =
+    let cache = ErrorMessageList.MergeCache()
     match ps with
     | :? (Parser<'a,'u>[]) as ps ->
         if ps.Length = 0 then pzero
@@ -285,11 +296,11 @@ let choice (ps: seq<Parser<'a,'u>>)  =
                 let mutable reply = ps[0] stream
                 let mutable i = 1
                 while reply.Status = Error && stateTag = stream.StateTag && i < ps.Length do
-                    error <- mergeErrors error reply.Error
+                    error <- cache.Merge(error, reply.Error)
                     reply <- ps[i] stream
                     i <- i + 1
                 if stateTag = stream.StateTag then
-                    error <- mergeErrors error reply.Error
+                    error <- cache.Merge(error, reply.Error)
                     reply.Error <- error
                 reply
     | :? (Parser<'a,'u> list) as ps ->
@@ -306,10 +317,10 @@ let choice (ps: seq<Parser<'a,'u>>)  =
                           | h::t -> hd <- h; tl <- t; true
                           | _ -> false)
                    do
-                    error <- mergeErrors error reply.Error
+                    error <- cache.Merge(error, reply.Error)
                     reply <- hd stream
                 if stateTag = stream.StateTag then
-                    error <- mergeErrors error reply.Error
+                    error <- cache.Merge(error, reply.Error)
                     reply.Error <- error
                 reply
     | _ -> fun stream ->
@@ -319,10 +330,10 @@ let choice (ps: seq<Parser<'a,'u>>)  =
                    let mutable error = NoErrorMessages
                    let mutable reply = iter.Current stream
                    while reply.Status = Error && stateTag = stream.StateTag && iter.MoveNext() do
-                       error <- mergeErrors error reply.Error
+                       error <- cache.Merge(error, reply.Error)
                        reply <- iter.Current stream
                    if stateTag = stream.StateTag then
-                       error <- mergeErrors error reply.Error
+                       error <- cache.Merge(error, reply.Error)
                        reply.Error <- error
                    reply
                else
@@ -665,8 +676,11 @@ let skipArray n (p: Parser<'a,'u>) =
             newReply.Status <- reply.Status
             newReply
 
+// Code inlined into a consumer assembly can't access the internal MergeCache.
+// Pass in the merge function so the built-in combinators can use a cache
+// while the public Inline methods continue to call mergeErrors.
 [<Sealed>]
-type Inline =
+type private InlineImpl =
 
 #if NOINLINE
   static member
@@ -674,7 +688,8 @@ type Inline =
   [<NoDynamicInvocation>]
   static member inline
 #endif
-                       Many(stateFromFirstElement,
+                       Many(mergeErrors: ErrorMessageList -> ErrorMessageList -> ErrorMessageList,
+                            stateFromFirstElement,
                             foldState,
                             resultFromState,
                             elementParser: Parser<_,_>,
@@ -717,7 +732,8 @@ type Inline =
   [<NoDynamicInvocation>]
   static member inline
 #endif
-                       SepBy(stateFromFirstElement,
+                       SepBy(mergeErrors: ErrorMessageList -> ErrorMessageList -> ErrorMessageList,
+                             stateFromFirstElement,
                              foldState,
                              resultFromState,
                              elementParser: Parser<_,_>,
@@ -772,6 +788,42 @@ type Inline =
                 Reply(Ok, (match resultForEmptySequence with Some f -> f() | _ -> Unchecked.defaultof<_>), reply.Error)
             | _ ->
                 Reply(reply.Status, reply.Error)
+
+[<Sealed>]
+type Inline =
+
+#if NOINLINE
+  static member
+#else
+  [<NoDynamicInvocation>]
+  static member inline
+#endif
+                       Many(stateFromFirstElement,
+                            foldState,
+                            resultFromState,
+                            elementParser: Parser<_,_>,
+                            ?firstElementParser: Parser<_,_>,
+                            ?resultForEmptySequence) : Parser<_,_> =
+      InlineImpl.Many(mergeErrors, stateFromFirstElement, foldState, resultFromState, elementParser,
+                      ?firstElementParser = firstElementParser, ?resultForEmptySequence = resultForEmptySequence)
+
+#if NOINLINE
+  static member
+#else
+  [<NoDynamicInvocation>]
+  static member inline
+#endif
+                       SepBy(stateFromFirstElement,
+                             foldState,
+                             resultFromState,
+                             elementParser: Parser<_,_>,
+                             separatorParser: Parser<_,_>,
+                             ?firstElementParser: Parser<_,'u>,
+                             ?resultForEmptySequence,
+                             ?separatorMayEndSequence) : Parser<_,'u> =
+      InlineImpl.SepBy(mergeErrors, stateFromFirstElement, foldState, resultFromState, elementParser, separatorParser,
+                       ?firstElementParser = firstElementParser, ?resultForEmptySequence = resultForEmptySequence,
+                       ?separatorMayEndSequence = separatorMayEndSequence)
 
 #if NOINLINE
   static member
@@ -888,23 +940,27 @@ let inline appendTo xs x = x::xs
 let inline toList xs = List.rev xs
 #endif
 
-let many      p = Inline.Many(listWith, appendTo, toList, p, resultForEmptySequence = fun () -> [])
-let many1     p = Inline.Many(listWith, appendTo, toList, p)
+let private cachedMerger () =
+    let cache = ErrorMessageList.MergeCache()
+    fun a b -> cache.Merge(a, b)
 
-let skipMany  p = Inline.Many((fun _ -> ()), (fun _ _ -> ()), (fun xs -> xs), p, resultForEmptySequence = fun () -> ())
-let skipMany1 p = Inline.Many((fun _ -> ()), (fun _ _ -> ()), (fun xs -> xs), p)
+let many      p = InlineImpl.Many(cachedMerger(), listWith, appendTo, toList, p, resultForEmptySequence = fun () -> [])
+let many1     p = InlineImpl.Many(cachedMerger(), listWith, appendTo, toList, p)
 
-let sepBy         p sep = Inline.SepBy(listWith, (fun xs _ x -> appendTo xs x), toList, p, sep, resultForEmptySequence = fun () -> [])
-let sepBy1        p sep = Inline.SepBy(listWith, (fun xs _ x -> appendTo xs x), toList, p, sep)
+let skipMany  p = InlineImpl.Many(cachedMerger(), (fun _ -> ()), (fun _ _ -> ()), (fun xs -> xs), p, resultForEmptySequence = fun () -> ())
+let skipMany1 p = InlineImpl.Many(cachedMerger(), (fun _ -> ()), (fun _ _ -> ()), (fun xs -> xs), p)
 
-let skipSepBy     p sep = Inline.SepBy((fun _ -> ()),  (fun _ _ _ -> ()),     (fun xs -> xs), p, sep, resultForEmptySequence = fun () -> ())
-let skipSepBy1    p sep = Inline.SepBy((fun _ -> ()),  (fun _ _ _ -> ()),     (fun xs -> xs), p, sep)
+let sepBy         p sep = InlineImpl.SepBy(cachedMerger(), listWith, (fun xs _ x -> appendTo xs x), toList, p, sep, resultForEmptySequence = fun () -> [])
+let sepBy1        p sep = InlineImpl.SepBy(cachedMerger(), listWith, (fun xs _ x -> appendTo xs x), toList, p, sep)
 
-let sepEndBy      p sep = Inline.SepBy(listWith, (fun xs _ x -> appendTo xs x), toList, p, sep, separatorMayEndSequence = true, resultForEmptySequence = fun () -> [])
-let sepEndBy1     p sep = Inline.SepBy(listWith, (fun xs _ x -> appendTo xs x), toList, p, sep, separatorMayEndSequence = true)
+let skipSepBy     p sep = InlineImpl.SepBy(cachedMerger(), (fun _ -> ()),  (fun _ _ _ -> ()),     (fun xs -> xs), p, sep, resultForEmptySequence = fun () -> ())
+let skipSepBy1    p sep = InlineImpl.SepBy(cachedMerger(), (fun _ -> ()),  (fun _ _ _ -> ()),     (fun xs -> xs), p, sep)
 
-let skipSepEndBy  p sep = Inline.SepBy((fun _ -> ()),  (fun _ _ _ -> ()),     (fun xs -> xs), p, sep, separatorMayEndSequence = true, resultForEmptySequence = fun () -> ())
-let skipSepEndBy1 p sep = Inline.SepBy((fun _ -> ()),  (fun _ _ _ -> ()),     (fun xs -> xs), p, sep, separatorMayEndSequence = true)
+let sepEndBy      p sep = InlineImpl.SepBy(cachedMerger(), listWith, (fun xs _ x -> appendTo xs x), toList, p, sep, separatorMayEndSequence = true, resultForEmptySequence = fun () -> [])
+let sepEndBy1     p sep = InlineImpl.SepBy(cachedMerger(), listWith, (fun xs _ x -> appendTo xs x), toList, p, sep, separatorMayEndSequence = true)
+
+let skipSepEndBy  p sep = InlineImpl.SepBy(cachedMerger(), (fun _ -> ()),  (fun _ _ _ -> ()),     (fun xs -> xs), p, sep, separatorMayEndSequence = true, resultForEmptySequence = fun () -> ())
+let skipSepEndBy1 p sep = InlineImpl.SepBy(cachedMerger(), (fun _ -> ()),  (fun _ _ _ -> ()),     (fun xs -> xs), p, sep, separatorMayEndSequence = true)
 
 let manyTill       p endp = Inline.ManyTill(listWith, appendTo, (fun xs _ -> toList xs), p, endp, resultForEmptySequence = fun _ -> [])
 let many1Till      p endp = Inline.ManyTill(listWith, appendTo, (fun xs _ -> toList xs), p, endp)
@@ -913,12 +969,12 @@ let skipManyTill   p endp = Inline.ManyTill((fun _ -> ()),  (fun _ _ -> ()),    
 let skipMany1Till  p endp = Inline.ManyTill((fun _ -> ()),  (fun _ _ -> ()),     (fun _ _ -> ()), p, endp)
 
 let chainl1 p op =
-    Inline.SepBy((fun x0 -> x0), (fun x f y -> f x y), (fun x -> x), p, op)
+    InlineImpl.SepBy(cachedMerger(), (fun x0 -> x0), (fun x f y -> f x y), (fun x -> x), p, op)
 
 let chainl p op x = chainl1 p op <|>% x
 
 let chainr1 p op =
-    Inline.SepBy(elementParser = p, separatorParser = op,
+    InlineImpl.SepBy(cachedMerger(), elementParser = p, separatorParser = op,
                  stateFromFirstElement = (fun x0 -> [(Unchecked.defaultof<_>, x0)]),
                  foldState = (fun acc op x -> (op, x)::acc),
                  resultFromState = function // is called with (op, y) list in reverse order
