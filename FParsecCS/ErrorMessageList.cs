@@ -93,6 +93,24 @@ public sealed class ErrorMessageList : IEquatable<ErrorMessageList> {
         }
     }
 
+    // A choice parser normally merges the same pair at each position.
+    // Index the entries by position to avoid scanning the whole cache
+    // for each failed alternative.
+    internal struct MergeSlot {
+        private volatile MergeResult Entry;
+
+        internal ErrorMessageList Merge(ErrorMessageList a, ErrorMessageList b) {
+            if ((object)a == null) return b;
+            if ((object)b == null) return a;
+            var e = Entry;
+            if (e != null && ReferenceEquals(e.Left, a) && ReferenceEquals(e.Right, b))
+                return e.Result;
+            var result = MergeContinue(a, b);
+            if (e == null && CanCache(result)) Entry = new MergeResult(a, b, result, null);
+            return result;
+        }
+    }
+
     public static HashSet<ErrorMessage> ToHashSet(ErrorMessageList messages)  {
         var msgs = messages;
         var set = new HashSet<ErrorMessage>();

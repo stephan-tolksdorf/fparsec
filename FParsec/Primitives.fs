@@ -284,60 +284,70 @@ let (<|>) (p1: Parser<'a,'u>) (p2: Parser<'a,'u>) : Parser<'a,'u> =
                 reply.Error <- cache.Merge(reply.Error, error)
         reply
 
-let choice (ps: seq<Parser<'a,'u>>)  =
-    let cache = ErrorMessageList.MergeCache()
+let choice (ps: seq<Parser<'a,'u>>) =
+    let maxSlots = ErrorMessageList.MergeCache.MaxCount
+    let inline mergeAt (slots: ErrorMessageList.MergeSlot[]) i a b =
+        if uint32 i < uint32 slots.Length then slots[i].Merge(a, b)
+        else mergeErrors a b
+
     match ps with
     | :? (Parser<'a,'u>[]) as ps ->
         if ps.Length = 0 then pzero
         else
+            let slots = Array.zeroCreate (min (ps.Length - 1) maxSlots)
             fun stream ->
                 let stateTag = stream.StateTag
-                let mutable error = NoErrorMessages
                 let mutable reply = ps[0] stream
                 let mutable i = 1
                 while reply.Status = Error && stateTag = stream.StateTag && i < ps.Length do
-                    error <- cache.Merge(error, reply.Error)
+                    let error = reply.Error
                     reply <- ps[i] stream
+                    if stateTag = stream.StateTag then
+                        reply.Error <- mergeAt slots (i - 1) error reply.Error
                     i <- i + 1
-                if stateTag = stream.StateTag then
-                    error <- cache.Merge(error, reply.Error)
-                    reply.Error <- error
                 reply
     | :? (Parser<'a,'u> list) as ps ->
         match ps with
         | [] -> pzero
         | hd::tl ->
+            let rec countSlots n ps =
+                match ps with
+                | _::tail when n < maxSlots -> countSlots (n + 1) tail
+                | _ -> n
+            let slots = Array.zeroCreate (countSlots 0 tl)
             fun stream ->
                 let stateTag = stream.StateTag
-                let mutable error = NoErrorMessages
                 let mutable hd, tl = hd, tl
                 let mutable reply = hd stream
+                let mutable i = 0
                 while reply.Status = Error && stateTag = stream.StateTag
                       && (match tl with
                           | h::t -> hd <- h; tl <- t; true
                           | _ -> false)
                    do
-                    error <- cache.Merge(error, reply.Error)
+                    let error = reply.Error
                     reply <- hd stream
-                if stateTag = stream.StateTag then
-                    error <- cache.Merge(error, reply.Error)
-                    reply.Error <- error
+                    if stateTag = stream.StateTag then
+                        reply.Error <- mergeAt slots i error reply.Error
+                    i <- i + 1
                 reply
-    | _ -> fun stream ->
-               use iter = ps.GetEnumerator()
-               if iter.MoveNext() then
-                   let stateTag = stream.StateTag
-                   let mutable error = NoErrorMessages
-                   let mutable reply = iter.Current stream
-                   while reply.Status = Error && stateTag = stream.StateTag && iter.MoveNext() do
-                       error <- cache.Merge(error, reply.Error)
-                       reply <- iter.Current stream
-                   if stateTag = stream.StateTag then
-                       error <- cache.Merge(error, reply.Error)
-                       reply.Error <- error
-                   reply
-               else
-                   Reply()
+    | _ ->
+        let slots = Array.zeroCreate maxSlots
+        fun stream ->
+            use iter = ps.GetEnumerator()
+            if iter.MoveNext() then
+                let stateTag = stream.StateTag
+                let mutable reply = iter.Current stream
+                let mutable i = 0
+                while reply.Status = Error && stateTag = stream.StateTag && iter.MoveNext() do
+                    let error = reply.Error
+                    reply <- iter.Current stream
+                    if stateTag = stream.StateTag then
+                        reply.Error <- mergeAt slots i error reply.Error
+                    i <- i + 1
+                reply
+            else
+                Reply()
 
 
 let choiceL (ps: seq<Parser<'a,'u>>) label : Parser<_,_> =

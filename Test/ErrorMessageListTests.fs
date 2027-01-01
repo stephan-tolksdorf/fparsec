@@ -76,7 +76,40 @@ let testParallelMerges() =
         cache.Merge(a, b) |> toList |> Equal [b.Head; a.Head]
     ) |> ignore
 
+let testChoiceCache() =
+    use stream = new CharStream<unit>("", 0, 0)
+    let choices ps = [choice ps; choice (List.toArray ps); choice (seq {yield! ps})]
+
+    // With one more merge than slots, only the last cell needs to be copied.
+    let errors = List.init (ErrorMessageList.MergeCache.MaxCount + 2) (fun i -> expected (string i))
+    let messages = errors |> List.map (fun e -> e.Head) |> List.rev
+    for parser in choices (List.map failing errors) do
+        let first = (parser stream).Error
+        let second = (parser stream).Error
+        toList second |> Equal messages
+        Object.ReferenceEquals(first, second) |> False
+        ReferenceEqual first.Tail second.Tail
+
+    // A different pair at the same position must neither reuse the old
+    // result nor occupy a second slot.
+    let a, b, c = expected "a", expected "b", expected "c"
+    let mutable left, right = a, b
+    let p : Parser<unit,unit> = fun _ -> Reply(Error, left)
+    let q : Parser<unit,unit> = fun _ -> Reply(Error, right)
+    for parser in choices [p; q] do
+        let first = (parser stream).Error
+        for x, y in [a, c; c, b] do
+            left <- x
+            right <- y
+            let result = (parser stream).Error
+            toList result |> Equal [y.Head; x.Head]
+            Object.ReferenceEquals(result, (parser stream).Error) |> False
+        left <- a
+        right <- b
+        (parser stream).Error |> ReferenceEqual first
+
 let run() =
     testMergeCache()
     testCacheEligibility()
     testParallelMerges()
+    testChoiceCache()
