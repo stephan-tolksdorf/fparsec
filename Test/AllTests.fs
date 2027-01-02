@@ -20,6 +20,8 @@ let run() =
     printfn "Testing FParsec.StringBuffer ..."
     FParsec.Test.StringBufferTests.run()
 #endif
+    printfn "Testing FParsec.ErrorMessageList ..."
+    FParsec.Test.ErrorMessageListTests.run()
     printfn "Testing FParsec.CharStream ..."
     FParsec.Test.CharStreamTests.run()
     printfn "Testing FParsec.Primitives ..."
