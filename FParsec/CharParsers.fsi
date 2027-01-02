@@ -169,30 +169,28 @@ val octal: Parser<char,'u>
 
 // predicate functions corresponding to the above parsers
 
-/// `isAnyOf str` returns a predicate function.
-/// When this predicate function is applied to a char, it returns `true` if and only if the char is contained in `str`.
-/// Is hidden by `CharSetPredicates.isAnyOf`.
+/// <summary><c>isAnyOf str</c> returns a predicate function.
+/// When this predicate function is applied to a char, it returns <c>true</c> if and only if the char is contained in <c>str</c>.
+/// Is hidden by the function with the same name in <see cref="T:FParsec.CharParsers.CharSetPredicates"/>.</summary>
 val isAnyOf: seq<char> -> (char -> bool)
-/// `isNoneOf str` returns a predicate function.
-/// When this predicate function is applied to a char, it returns `true` if and only if the char is not contained in `str`.
-/// Is hidden by `CharSetPredicates.isNoneOf`.
+/// <summary><c>isNoneOf str</c> returns a predicate function.
+/// When this predicate function is applied to a char, it returns <c>true</c> if and only if the char is not contained in <c>str</c>.
+/// Is hidden by the function with the same name in <see cref="T:FParsec.CharParsers.CharSetPredicates"/>.</summary>
 val isNoneOf: seq<char> -> (char -> bool)
 
-/// The functions in this module replace the functions with the same names in the CharParsers module, which only
-/// still exist because already compiled programs may refer to them.
+/// <summary>The functions in this module replace the functions with the same names in <see cref="T:FParsec.CharParsers"/>,
+/// which only still exist because already compiled programs may refer to them.</summary>
 [<AutoOpen>]
 module CharSetPredicates =
-    /// `isAnyOf str` returns a predicate function.
-    /// When this predicate function is applied to a char, it returns `true` if and only if the char is contained in `str`.
-    ///
-    /// Parsers like `manySatisfy` parse long sequences much faster if they are called with this
-    /// predicate function itself and not with another function that calls it.
+    /// <summary><c>isAnyOf str</c> returns a predicate function.
+    /// When this predicate function is applied to a char, it returns <c>true</c> if and only if the char is contained in <c>str</c>.
+    /// Parsers like <c>manySatisfy</c> parse long sequences much faster if they are called with this
+    /// predicate function itself and not with another function that calls it.</summary>
     val isAnyOf: #seq<char> -> (char -> bool)
-    /// `isNoneOf str` returns a predicate function.
-    /// When this predicate function is applied to a char, it returns `true` if and only if the char is not contained in `str`.
-    ///
-    /// Parsers like `manySatisfy` parse long sequences much faster if they are called with this
-    /// predicate function itself and not with another function that calls it.
+    /// <summary><c>isNoneOf str</c> returns a predicate function.
+    /// When this predicate function is applied to a char, it returns <c>true</c> if and only if the char is not contained in <c>str</c>.
+    /// Parsers like <c>manySatisfy</c> parse long sequences much faster if they are called with this
+    /// predicate function itself and not with another function that calls it.</summary>
     val isNoneOf: #seq<char> -> (char -> bool)
 
 /// Returns `true` for any char in the range 'A' - 'Z' and `false` for all other chars.
