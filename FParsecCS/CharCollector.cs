@@ -6,9 +6,9 @@ using System.Runtime.CompilerServices;
 
 namespace FParsec {
 
-/// <summary>Collects the chars of a string whose length isn't known in advance. The chars are stored in the
-/// buffer passed to the constructor, which is normally allocated on the stack. If this buffer becomes too small,
-/// the chars are moved to a pooled array.</summary>
+// Collects the chars of a string whose length isn't known in advance. The chars are stored in the
+// buffer passed to the constructor, which is normally allocated on the stack. If this buffer becomes too small,
+// the chars are moved to a pooled array.
 internal ref struct CharCollector {
     public const int StackBufferLength = 64;
 
@@ -45,12 +45,12 @@ internal ref struct CharCollector {
         PooledArray = array;
     }
 
-    /// <summary>Returns the pooled array, if there is one. The collector must not be used afterwards.</summary>
+    // Returns the pooled array, if there is one. The collector must not be used afterwards.
     public void ReleaseBuffer() {
         if (PooledArray != null) ArrayPool<char>.Shared.Return(PooledArray);
     }
 
-    /// <summary>Returns the collected chars as a string. The collector must not be used afterwards.</summary>
+    // Returns the collected chars as a string. The collector must not be used afterwards.
     public string ToStringAndReleaseBuffer() {
         string str = Buffer.Slice(0, Count).ToString();
         ReleaseBuffer();

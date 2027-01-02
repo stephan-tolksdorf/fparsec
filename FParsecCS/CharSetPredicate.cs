@@ -6,9 +6,9 @@ using Microsoft.FSharp.Core;
 
 namespace FParsec {
 
-/// <summary>The type of the predicate functions returned by isAnyOf and isNoneOf. If the CharStream methods
-/// that skip or read chars while a predicate is satisfied encounter this type of predicate, they search for
-/// the end of the char sequence with the vectorized methods of the .NET library.</summary>
+// The type of the predicate functions returned by isAnyOf and isNoneOf. If the CharStream methods
+// that skip or read chars while a predicate is satisfied encounter this type of predicate, they search for
+// the end of the char sequence with the vectorized methods of the .NET library.
 internal sealed class CharSetPredicate : FSharpFunc<char, bool> {
     private readonly CharSet Set;
     private readonly bool IsNoneOf;
@@ -33,7 +33,7 @@ internal sealed class CharSetPredicate : FSharpFunc<char, bool> {
 
     public readonly bool AcceptsNewlines;
 
-    /// <summary>Returns the number of chars before the first char that isn't accepted. All newline chars are treated like '\n'.</summary>
+    // Returns the number of chars before the first char that isn't accepted. All newline chars are treated like '\n'.
     public int CountAcceptedChars(ReadOnlySpan<char> chars) {
         int i = IsNoneOf ? chars.IndexOfAny(SearchValues) : chars.IndexOfAnyExcept(SearchValues);
         return i >= 0 ? i : chars.Length;

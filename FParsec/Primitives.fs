@@ -4,6 +4,10 @@
 [<AutoOpen>]
 module FParsec.Primitives
 
+#if NET
+open Microsoft.FSharp.Core.CompilerServices // for ListCollector
+#endif
+
 open FParsec.Internals
 open FParsec.Error
 
@@ -872,14 +876,14 @@ type Inline =
 #if NET
 // In FSharp.Core 6 or later we can append elements to a list while we construct it.
 let inline listWith x =
-    let mutable xs = Microsoft.FSharp.Core.CompilerServices.ListCollector<_>()
+    let mutable xs = ListCollector<_>()
     xs.Add(x)
     xs
-let inline appendTo (xs: Microsoft.FSharp.Core.CompilerServices.ListCollector<_>) x =
+let inline appendTo (xs: ListCollector<_>) x =
     let mutable xs = xs
     xs.Add(x)
     xs
-let inline toList (xs: Microsoft.FSharp.Core.CompilerServices.ListCollector<_>) =
+let inline toList (xs: ListCollector<_>) =
     let mutable xs = xs
     xs.Close()
 #else
