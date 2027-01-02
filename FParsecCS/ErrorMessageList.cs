@@ -13,8 +13,8 @@ public sealed class ErrorMessageList : IEquatable<ErrorMessageList> {
     public readonly ErrorMessage Head;
     public readonly ErrorMessageList Tail;
 
-    /// <summary>The cached results of merges with this list (see the Merge method).
-    /// This field is null if the list has not been merged yet.</summary>
+    // The cached results of merges with this list (see the Merge method).
+    // This field is null if the list has not been merged yet.
     private MergeResult MergeResults;
 
     public ErrorMessageList(ErrorMessage head, ErrorMessageList tail) {
@@ -30,7 +30,7 @@ public sealed class ErrorMessageList : IEquatable<ErrorMessageList> {
     public ErrorMessageList(ErrorMessage message1, ErrorMessage message2)
            : this(message1, new ErrorMessageList(message2)) {}
 
-    /// <summary>Returns a list with the messages of both lists.</summary>
+    /// <summary>Returns a list with the messages of <paramref name="list1"/> and <paramref name="list2"/>.</summary>
     /// <remarks>
     /// Parsers mostly merge the same lists over and over again, because the lists with the messages for
     /// a failed alternative are normally created only once, when the parser is constructed. The merged lists are
@@ -53,16 +53,16 @@ public sealed class ErrorMessageList : IEquatable<ErrorMessageList> {
         return merged;
     }
 
-    /// <summary>An immutable linked list with the results of previous merges. Parsers can be used by multiple threads
-    /// at the same time. In the worst case a result that was added by another thread gets lost.</summary>
+    // An immutable linked list with the results of previous merges. Parsers can be used by multiple threads
+    // at the same time. In the worst case a result that was added by another thread gets lost.
     private sealed class MergeResult {
         private const int MaxCount = 8;
 
-        /// <summary>Marks lists that have been merged before, i.e. that aren't just temporary lists.</summary>
+        // Marks lists that have been merged before, i.e. that aren't just temporary lists.
         private static readonly MergeResult Empty = new MergeResult(null, null, null, null, 0);
 
-        /// <summary>Marks lists with messages that reference a user state or another user defined object.
-        /// Caching these lists would extend the lifetime of the referenced objects.</summary>
+        // Marks lists with messages that reference a user state or another user defined object.
+        // Caching these lists would extend the lifetime of the referenced objects.
         internal static readonly MergeResult NeverCache = new MergeResult(null, null, null, null, 0);
 
         private readonly ErrorMessageList List1;

@@ -2,6 +2,7 @@
 
 module FParsec.Test.ErrorMessageListTests
 
+open System
 open System.Threading.Tasks
 
 open FParsec
@@ -58,12 +59,12 @@ let testThatListsWithUserObjectsAreNotCached() =
         for i in 1 .. 4 do
             merge list list2 |> equalInOrder [message; expected1]
             merge list3 list |> equalInOrder [expected1; expected4; message]
-        System.Object.ReferenceEquals(merge list list2, merge list list2) |> False
-        System.Object.ReferenceEquals(merge list3 list, merge list3 list) |> False
+        Object.ReferenceEquals(merge list list2, merge list list2) |> False
+        Object.ReferenceEquals(merge list3 list, merge list3 list) |> False
         // lists that were created by merging such a list aren't cached either
         let merged = merge list list2
         merge merged list |> ignore
-        System.Object.ReferenceEquals(merge merged list, merge merged list) |> False
+        Object.ReferenceEquals(merge merged list, merge merged list) |> False
 
 let testParallelMerges() =
     let messages = Array.init 20 (fun i -> Expected(string i) :> ErrorMessage)
