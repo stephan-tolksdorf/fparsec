@@ -322,8 +322,8 @@ public class CharStream : IDisposable {
         }
     }
 
-    /// <summary>Buffers for typical source files are taken from the shared pool. Larger buffers are
-    /// used too rarely to keep them alive.</summary>
+    // Buffers for typical source files are taken from the shared pool. Larger buffers are
+    // used too rarely to keep them alive.
     private const int MaxPooledBufferLength = 1 << 20;
 
     private static char[] RentCharBuffer(int minLength) {
@@ -397,7 +397,7 @@ public class CharStream : IDisposable {
         return ReadFrom(idx);
     }
 
-    /// <summary>Like ReadFrom, but doesn't copy the chars. The span is only valid until the stream is used again.</summary>
+    // Like ReadFrom, but doesn't copy the chars. The span is only valid until the stream is used again.
     internal ReadOnlySpan<char> PeekFrom(CharStreamIndexToken indexToken) {
         int idx0 = indexToken.Idx;
         return String.AsSpan(idx0, (Idx >= 0 ? Idx : IndexEnd) - idx0);
@@ -712,7 +712,7 @@ public class CharStream : IDisposable {
         return false;
     }
 
-    /// <summary>Compares chars with the substring at the given index. The whole substring must lie within the String.</summary>
+    // Compares chars with the substring at the given index. The whole substring must lie within the String.
     private bool EqualsAt(int idx, string chars) {
         // most comparisons fail at the first char
         return    chars.Length == 0
@@ -794,7 +794,7 @@ public class CharStream : IDisposable {
         return regex.Match("");
     }
 
-    /// <summary>Returns the string matched by the regular expression, or null if there is no match.</summary>
+    // Returns the string matched by the regular expression, or null if there is no match.
     internal string MatchString(Regex regex) {
     #if NET8_0_OR_GREATER
         // Unlike the Match method, the enumerator doesn't allocate a Match object.
@@ -1039,7 +1039,7 @@ ReturnFalse:
         return length == 0 ? "" : String.Substring(idx, length);
     }
 
-    /// <summary>Returns the number of skipped chars before the newline.</summary>
+    // Returns the number of skipped chars before the newline.
     private int SkipRestOfLineAndCount(bool skipNewline) {
         int idx = Idx;
         if (idx < 0) return 0;
@@ -1080,19 +1080,19 @@ ReturnFalse:
         return EOS;
     }
 
-    /// <summary>The newlines in a sequence of chars.</summary>
+    // The newlines in a sequence of chars.
     private struct Newlines {
-        /// <summary>The number of newlines.</summary>
+        // The number of newlines.
         public int Count;
-        /// <summary>The number of "\r\n" newlines.</summary>
+        // The number of "\r\n" newlines.
         public int CRLFCount;
-        /// <summary>The number of "\r" newlines.</summary>
+        // The number of "\r" newlines.
         public int CRCount;
-        /// <summary>The String index of the first char after the last newline.</summary>
+        // The String index of the first char after the last newline.
         public int LineBegin;
     }
 
-    /// <summary>Moves the stream position to idx, after the chars and newlines before idx have been skipped.</summary>
+    // Moves the stream position to idx, after the chars and newlines before idx have been skipped.
     private void SetPosition(int idx, ref Newlines newlines) {
         Idx = idx == IndexEnd ? Int32.MinValue : idx;
         if (newlines.Count == 0)
@@ -1112,7 +1112,7 @@ ReturnFalse:
         return end > (uint)IndexEnd ? IndexEnd : (int)end;
     }
 
-    /// <summary>Adds the newlines between idx and end. No "\r\n" newline may begin before and end after these indices.</summary>
+    // Adds the newlines between idx and end. No "\r\n" newline may begin before and end after these indices.
     private void CountNewlines(int idx, int end, ref Newlines newlines) {
         while (idx < end) {
             int i = String.AsSpan(idx, end - idx).IndexOfAny('\r', '\n');
@@ -1121,7 +1121,7 @@ ReturnFalse:
         }
     }
 
-    /// <summary>Returns the index after the newline that begins at the given index.</summary>
+    // Returns the index after the newline that begins at the given index.
     private int SkipNewline(int idx, ref Newlines newlines) {
         char c = String[idx];
         ++idx;
@@ -1138,7 +1138,7 @@ ReturnFalse:
         return idx;
     }
 
-    /// <summary>Returns the index after the next maxCharsOrNewlines chars or newlines, or IndexEnd if there are fewer.</summary>
+    // Returns the index after the next maxCharsOrNewlines chars or newlines, or IndexEnd if there are fewer.
     private int FindEndOfCharsOrNewlines(int maxCharsOrNewlines, out Newlines newlines) {
         newlines = default(Newlines);
         int idx = Idx;
@@ -1173,10 +1173,10 @@ ReturnFalse:
         return GetString(idx, end - idx, normalizeNewlinesInReturnString, ref newlines);
     }
 
-    /// <summary>Returns the index of the first char or newline for which f (or f1, for the first char or newline) returns false,
-    /// or the index after the next maxCharsOrNewlines chars or newlines, or IndexEnd.</summary>
+    // Returns the index of the first char or newline for which f (or f1, for the first char or newline) returns false,
+    // or the index after the next maxCharsOrNewlines chars or newlines, or IndexEnd.
     [MethodImpl(MethodImplOptions.AggressiveInlining)] // makes a measurable difference for short sequences
-    private int FindEndOfCharsOrNewlinesWhile(Microsoft.FSharp.Core.FSharpFunc<char,bool> f1, Microsoft.FSharp.Core.FSharpFunc<char,bool> f,
+    private int FindEndOfCharsOrNewlinesWhile(FSharpFunc<char,bool> f1, FSharpFunc<char,bool> f,
                                               int maxCharsOrNewlines, out Newlines newlines) {
         newlines = default(Newlines);
         string str = String;
@@ -1223,16 +1223,16 @@ ReturnFalse:
     }
 #endif
 
-    public int SkipCharsOrNewlinesWhile(Microsoft.FSharp.Core.FSharpFunc<char,bool> f) {
+    public int SkipCharsOrNewlinesWhile(FSharpFunc<char,bool> f) {
         return SkipCharsOrNewlinesWhile(f, f, 0, Int32.MaxValue);
     }
-    public int SkipCharsOrNewlinesWhile(Microsoft.FSharp.Core.FSharpFunc<char,bool> f1, Microsoft.FSharp.Core.FSharpFunc<char,bool> f) {
+    public int SkipCharsOrNewlinesWhile(FSharpFunc<char,bool> f1, FSharpFunc<char,bool> f) {
         return SkipCharsOrNewlinesWhile(f1, f, 0, Int32.MaxValue);
     }
-    public int SkipCharsOrNewlinesWhile(Microsoft.FSharp.Core.FSharpFunc<char,bool> f, int minCharsOrNewlines, int maxCharsOrNewlines) {
+    public int SkipCharsOrNewlinesWhile(FSharpFunc<char,bool> f, int minCharsOrNewlines, int maxCharsOrNewlines) {
         return SkipCharsOrNewlinesWhile(f, f, minCharsOrNewlines, maxCharsOrNewlines);
     }
-    public int SkipCharsOrNewlinesWhile(Microsoft.FSharp.Core.FSharpFunc<char,bool> f1, Microsoft.FSharp.Core.FSharpFunc<char,bool> f, int minCharsOrNewlines, int maxCharsOrNewlines) {
+    public int SkipCharsOrNewlinesWhile(FSharpFunc<char,bool> f1, FSharpFunc<char,bool> f, int minCharsOrNewlines, int maxCharsOrNewlines) {
         if (maxCharsOrNewlines < 0) throw new ArgumentOutOfRangeException("maxCharsOrNewlines", "maxCharsOrNewlines is negative.");
         int idx = Idx;
         if (idx < 0) return 0;
@@ -1244,16 +1244,16 @@ ReturnFalse:
         return count;
     }
 
-    public string ReadCharsOrNewlinesWhile(Microsoft.FSharp.Core.FSharpFunc<char,bool> f, bool normalizeNewlines) {
+    public string ReadCharsOrNewlinesWhile(FSharpFunc<char,bool> f, bool normalizeNewlines) {
         return ReadCharsOrNewlinesWhile(f, f, 0, Int32.MaxValue, normalizeNewlines);
     }
-    public string ReadCharsOrNewlinesWhile(Microsoft.FSharp.Core.FSharpFunc<char,bool> f1, Microsoft.FSharp.Core.FSharpFunc<char,bool> f, bool normalizeNewlinesInReturnString) {
+    public string ReadCharsOrNewlinesWhile(FSharpFunc<char,bool> f1, FSharpFunc<char,bool> f, bool normalizeNewlinesInReturnString) {
         return ReadCharsOrNewlinesWhile(f1, f, 0, Int32.MaxValue, normalizeNewlinesInReturnString);
     }
-    public string ReadCharsOrNewlinesWhile(Microsoft.FSharp.Core.FSharpFunc<char,bool> f, int minCharsOrNewlines, int maxCharsOrNewlines, bool normalizeNewlinesInReturnString) {
+    public string ReadCharsOrNewlinesWhile(FSharpFunc<char,bool> f, int minCharsOrNewlines, int maxCharsOrNewlines, bool normalizeNewlinesInReturnString) {
         return ReadCharsOrNewlinesWhile(f, f, minCharsOrNewlines, maxCharsOrNewlines, normalizeNewlinesInReturnString);
     }
-    public string ReadCharsOrNewlinesWhile(Microsoft.FSharp.Core.FSharpFunc<char,bool> f1, Microsoft.FSharp.Core.FSharpFunc<char,bool> f, int minCharsOrNewlines, int maxCharsOrNewlines, bool normalizeNewlinesInReturnString) {
+    public string ReadCharsOrNewlinesWhile(FSharpFunc<char,bool> f1, FSharpFunc<char,bool> f, int minCharsOrNewlines, int maxCharsOrNewlines, bool normalizeNewlinesInReturnString) {
         if (maxCharsOrNewlines < 0) throw new ArgumentOutOfRangeException("maxCharsOrNewlines", "maxCharsOrNewlines is negative.");
         int idx = Idx;
         if (idx < 0) return "";
@@ -1265,8 +1265,8 @@ ReturnFalse:
         return GetString(idx, end - idx, normalizeNewlinesInReturnString, ref newlines);
     }
 
-    /// <summary>Returns the index of the first occurrence of str within the next maxCharsOrNewlines chars or newlines,
-    /// or the index after these chars and newlines if str can't be found.</summary>
+    // Returns the index of the first occurrence of str within the next maxCharsOrNewlines chars or newlines,
+    // or the index after these chars and newlines if str can't be found.
     private int FindString(string str, int maxCharsOrNewlines, out bool foundString, out Newlines newlines) {
         newlines = default(Newlines);
         int idx0 = Idx;

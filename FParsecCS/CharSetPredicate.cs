@@ -20,7 +20,7 @@ internal sealed class CharSetPredicate : FSharpFunc<char, bool> {
         AcceptsNewlines = Set.Contains('\n') != isNoneOf;
         // The stream methods normalize newlines before they call a predicate.
         chars = chars.Replace("\r", "");
-        SearchValues = System.Buffers.SearchValues.Create(Set.Contains('\n') ? chars + "\r" : chars);
+        SearchedChars = SearchValues.Create(Set.Contains('\n') ? chars + "\r" : chars);
     #endif
     }
 
@@ -29,13 +29,13 @@ internal sealed class CharSetPredicate : FSharpFunc<char, bool> {
     public FSharpFunc<char, bool> AsFSharpFunc { get { return this; } }
 
 #if NET8_0_OR_GREATER
-    private readonly SearchValues<char> SearchValues;
+    private readonly SearchValues<char> SearchedChars;
 
     public readonly bool AcceptsNewlines;
 
     // Returns the number of chars before the first char that isn't accepted. All newline chars are treated like '\n'.
     public int CountAcceptedChars(ReadOnlySpan<char> chars) {
-        int i = IsNoneOf ? chars.IndexOfAny(SearchValues) : chars.IndexOfAnyExcept(SearchValues);
+        int i = IsNoneOf ? chars.IndexOfAny(SearchedChars) : chars.IndexOfAnyExcept(SearchedChars);
         return i >= 0 ? i : chars.Length;
     }
 #endif

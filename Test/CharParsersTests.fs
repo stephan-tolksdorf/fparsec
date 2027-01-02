@@ -3,6 +3,7 @@
 
 module FParsec.Test.CharParsersTests
 
+open System
 open System.Text.RegularExpressions
 
 open FParsec
@@ -591,7 +592,7 @@ let testMany() =
 /// The buffers for the chars of these strings must grow while the strings are parsed.
 let testLongStrings() =
     for n in [ 1 .. 10 ] @ [ 62 .. 66 ] @ [ 126 .. 130 ] @ [ 254 .. 258 ] @ [ 1000 ] do
-        let str = System.String(Array.init n (fun i -> char (int '0' + i%10)))
+        let str = String(Array.init n (fun i -> char (int '0' + i%10)))
         let pdigit = manyMinMaxSatisfyL 1 1 isDigit "digit"
 
         manyChars digit           |> ROkE   str        n       str Errors.ExpectedDecimalDigit
@@ -603,9 +604,9 @@ let testLongStrings() =
 
         manyStrings pdigit  |> ROkE str n str (expected "digit")
         many1Strings pdigit |> ROkE str n str (expected "digit")
-        manyStrings (pdigit |>> fun s -> String.replicate 100 s) |> ROkE str n (String.collect (fun c -> System.String(c, 100)) str) (expected "digit")
+        manyStrings (pdigit |>> fun s -> String.replicate 100 s) |> ROkE str n (String.collect (fun c -> String(c, 100)) str) (expected "digit")
 
-        let separatedStr = System.String.Join(",", str.ToCharArray())
+        let separatedStr = String.Join(",", str.ToCharArray())
         stringsSepBy pdigit (pstring ",")  |> ROkE   separatedStr (2*n - 1) separatedStr (expectedString ",")
         stringsSepBy1 pdigit (pstring ",") |> ROkE   separatedStr (2*n - 1) separatedStr (expectedString ",")
         stringsSepBy pdigit (pstring ",")  |> RError (separatedStr + ",") (2*n) (expected "digit")

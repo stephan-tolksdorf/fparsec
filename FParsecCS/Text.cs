@@ -186,8 +186,8 @@ static public string NormalizeNewlines(string str) {
     if (nCRLF != 0) return CopyWithNormalizedNewlines(str, 0, str.Length, nCRLF);
     return nCR == 0 ? str : str.Replace('\r', '\n');
 }
-/// <summary>Returns a copy of the substring in which all newlines are normalized.
-/// The substring must contain exactly nCRLF "\r\n" newlines.</summary>
+// Returns a copy of the substring in which all newlines are normalized.
+// The substring must contain exactly nCRLF "\r\n" newlines.
 static internal string CopyWithNormalizedNewlines(string src, int index, int length, int nCRLF) {
 #if NETSTANDARD2_0
     var chars = new char[length - nCRLF];

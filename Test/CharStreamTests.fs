@@ -6,6 +6,7 @@ module FParsec.Test.CharStreamTests
 #nowarn "9" // "Uses of this construct may result in the generation of unverifiable .NET IL code."
 #nowarn "51" // "The address-of operator may result in non-verifiable code."
 
+open System
 open System.Text
 open System.Text.RegularExpressions
 
@@ -2303,7 +2304,7 @@ let SkipCharsOrNewlinesUntilString() =
 /// Compares the methods that skip or read multiple chars with loops that skip a single char or newline at a time.
 /// The other tests mostly use short strings, but the Low-Trust version searches long strings with vectorized methods.
 let testLongCharSequences() =
-    let rnd = System.Random(20221101)
+    let rnd = Random(20221101)
     let pick (xs: 'a[]) = xs[rnd.Next xs.Length]
 
     let randomString() =
@@ -2346,7 +2347,7 @@ let testLongCharSequences() =
             int (stream.StateTag - tag) |> Equal (if stream.Index <> index0 then 1 else 0)
 
         let skipNewline, normalizeNewlines = rnd.Next 2 = 0, rnd.Next 2 = 0
-        let max = pick [| System.Int32.MaxValue; rnd.Next 300; rnd.Next 10; 0 |]
+        let max = pick [| Int32.MaxValue; rnd.Next 300; rnd.Next 10; 0 |]
         let min = pick [| 0; rnd.Next 5 |]
         let f1, f = pick predicates, pick predicates
         let skippedString (rest: string) =
@@ -2354,7 +2355,7 @@ let testLongCharSequences() =
             if normalizeNewlines then normalize skipped else skipped
 
         check (fun rest ->
-            let count = skipOneByOne System.Int32.MaxValue (fun _ -> refStream.Peek() <> '\n' && refStream.Peek() <> '\r')
+            let count = skipOneByOne Int32.MaxValue (fun _ -> refStream.Peek() <> '\n' && refStream.Peek() <> '\r')
             if skipNewline then refStream.SkipNewline() |> ignore
             if rnd.Next 2 = 0 then stream.SkipRestOfLine(skipNewline)
             else stream.ReadRestOfLine(skipNewline) |> Equal (rest.Substring(0, count)))
@@ -2380,10 +2381,10 @@ let testLongCharSequences() =
                 if rnd.Next 2 = 0 then skip() |> Equal count
                 else read() |> Equal (skippedString rest))
 
-        checkWhile f f 0 System.Int32.MaxValue
+        checkWhile f f 0 Int32.MaxValue
             (fun () -> stream.SkipCharsOrNewlinesWhile(f))
             (fun () -> stream.ReadCharsOrNewlinesWhile(f, normalizeNewlines))
-        checkWhile f1 f 0 System.Int32.MaxValue
+        checkWhile f1 f 0 Int32.MaxValue
             (fun () -> stream.SkipCharsOrNewlinesWhile(f1, f))
             (fun () -> stream.ReadCharsOrNewlinesWhile(f1, f, normalizeNewlines))
         checkWhile f f min max
@@ -2395,9 +2396,9 @@ let testLongCharSequences() =
 
         let strToFind =
             let i = rnd.Next(str.Length + 1)
-            let substring = str.Substring(i, System.Math.Min(rnd.Next 4, str.Length - i))
+            let substring = str.Substring(i, Math.Min(rnd.Next 4, str.Length - i))
             if substring <> "" then substring else pick [| "\n"; "\na"; "\r"; "ab"; "\r\n" |]
-        let refStreamIsAt (chars: string) = System.String.CompareOrdinal(str, int refStream.Index, chars, 0, chars.Length) = 0
+        let refStreamIsAt (chars: string) = String.CompareOrdinal(str, int refStream.Index, chars, 0, chars.Length) = 0
         check (fun rest ->
             let count = skipOneByOne max (fun _ -> not (refStreamIsAt strToFind))
             let isFound = refStreamIsAt strToFind
@@ -2425,7 +2426,7 @@ let testLongCharSequences() =
 
 /// The size of the buffer for the decoded chars can't be determined in advance if the length of the stream is unknown.
 let testLongNonSeekableStreams() =
-    let str = System.String(Array.init 5000 (fun i -> char (0x20 + 7*i%0x1000)))
+    let str = String(Array.init 5000 (fun i -> char (0x20 + 7*i%0x1000)))
     for encoding in [ Encoding.UTF8; Encoding.Unicode; Encoding.UTF32 ] do
         use stream = createMultiBlockTestStream (new NonSeekableMemoryStream(encoding.GetBytes(str))) encoding
         stream.Read(str.Length) |> Equal str

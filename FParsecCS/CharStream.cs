@@ -1098,8 +1098,8 @@ public unsafe class CharStream : IDisposable {
         return ReadFrom(indexOfFirstChar.Ptr, block);
     }
 
-    /// <summary>Like ReadFrom, but doesn't copy the chars if they are still in the buffer.
-    /// The span is only valid until the stream is used again.</summary>
+    // Like ReadFrom, but doesn't copy the chars if they are still in the buffer.
+    // The span is only valid until the stream is used again.
     internal ReadOnlySpan<char> PeekFrom(CharStreamIndexToken indexOfFirstChar) {
         char* ptr = indexOfFirstChar.Ptr;
         if (ptr != null && ptr < Ptr && indexOfFirstChar.Block == Block)
@@ -1950,7 +1950,7 @@ public unsafe class CharStream : IDisposable {
         return regex.Match("");
     }
 
-    /// <summary>Returns the string matched by the regular expression, or null if there is no match.</summary>
+    // Returns the string matched by the regular expression, or null if there is no match.
     internal string MatchString(Regex regex) {
         var match = Match(regex);
         return match.Success ? match.Value : null;

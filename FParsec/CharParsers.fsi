@@ -171,11 +171,11 @@ val octal: Parser<char,'u>
 
 /// <summary><c>isAnyOf str</c> returns a predicate function.
 /// When this predicate function is applied to a char, it returns <c>true</c> if and only if the char is contained in <c>str</c>.
-/// Is hidden by the function with the same name in <see cref="T:FParsec.CharParsers.CharSetPredicates"/>.</summary>
+/// Is hidden by <see cref="M:FParsec.CharParsers.CharSetPredicates.isAnyOf``1(``0)"/>.</summary>
 val isAnyOf: seq<char> -> (char -> bool)
 /// <summary><c>isNoneOf str</c> returns a predicate function.
 /// When this predicate function is applied to a char, it returns <c>true</c> if and only if the char is not contained in <c>str</c>.
-/// Is hidden by the function with the same name in <see cref="T:FParsec.CharParsers.CharSetPredicates"/>.</summary>
+/// Is hidden by <see cref="M:FParsec.CharParsers.CharSetPredicates.isNoneOf``1(``0)"/>.</summary>
 val isNoneOf: seq<char> -> (char -> bool)
 
 /// <summary>The functions in this module replace the functions with the same names in <see cref="T:FParsec.CharParsers"/>,
@@ -184,12 +184,12 @@ val isNoneOf: seq<char> -> (char -> bool)
 module CharSetPredicates =
     /// <summary><c>isAnyOf str</c> returns a predicate function.
     /// When this predicate function is applied to a char, it returns <c>true</c> if and only if the char is contained in <c>str</c>.
-    /// Parsers like <c>manySatisfy</c> parse long sequences much faster if they are called with this
+    /// Parsers like <see cref="M:FParsec.CharParsers.manySatisfy``1(Microsoft.FSharp.Core.FSharpFunc{System.Char,System.Boolean})"/> parse long sequences much faster if they are called with this
     /// predicate function itself and not with another function that calls it.</summary>
     val isAnyOf: #seq<char> -> (char -> bool)
     /// <summary><c>isNoneOf str</c> returns a predicate function.
     /// When this predicate function is applied to a char, it returns <c>true</c> if and only if the char is not contained in <c>str</c>.
-    /// Parsers like <c>manySatisfy</c> parse long sequences much faster if they are called with this
+    /// Parsers like <see cref="M:FParsec.CharParsers.manySatisfy``1(Microsoft.FSharp.Core.FSharpFunc{System.Char,System.Boolean})"/> parse long sequences much faster if they are called with this
     /// predicate function itself and not with another function that calls it.</summary>
     val isNoneOf: #seq<char> -> (char -> bool)
 
