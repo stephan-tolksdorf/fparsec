@@ -162,73 +162,54 @@ static public char FoldCase(char ch) {
 }
 
 internal static int FindNewlineOrEOSChar(string str) {
-    int i;
-    for (i = 0; i < str.Length; ++i) {
-        char c = str[i];
-        // '\n' = '\u000A', '\r' = '\u000D'
-        if (unchecked(c - 0xEu) < 0xFFFFu - 0xEu) continue;
-        if (c == '\n' || c == '\r' || c == '\uffff') goto Return;
-    }
-    i = -1;
-Return:
-    return i;
+    return str.AsSpan(0, str.Length).IndexOfAny('\n', '\r', '\uffff'); // throws if str is null
 }
 
 /// <summary>Returns the given string with all occurrences of "\r\n" and "\r" replaced
 /// by "\n". If the argument is null, null is returned.</summary>
 #if LOW_TRUST
 static public string NormalizeNewlines(string str) {
-    if (str == null || str.Length == 0) return str;
+    if (str == null) return str;
     int nCR   = 0;
     int nCRLF = 0;
-    for (int i = 0; i < str.Length; ++i) {
-        if (str[i] == '\r') {
-            if (i + 1 < str.Length && str[i + 1] == '\n') ++nCRLF;
-            else ++nCR;
-        }
-    }
-    if (nCRLF == 0) {
-        return nCR == 0 ? str : str.Replace('\r', '\n');
-    } else {
-        return CopyWithNormalizedNewlines(str, 0, str.Length, nCRLF, nCR);
-    }
-}
-static internal string CopyWithNormalizedNewlines(string src, int index, int length, int nCRLF, int nCR) {
-    Debug.Assert(length > 0 && nCRLF >= 0 && nCR >= 0 && (nCRLF | nCR) != 0);
-    if (nCRLF != 0) {
-        StringBuilder sb = new StringBuilder(length - nCRLF);
-        int end = index + length;
-        int i0 = index;
-        if (nCR == 0) {
-            int nn = nCRLF;
-            int i = index;
-            for (;;) {
-                char c = src[i++];
-                if (c == '\r') {
-                    sb.Append(src, i0, i - i0 - 1).Append('\n');
-                    ++i; // skip over the '\n' in "\r\n"
-                    i0 = i;
-                    if (--nn == 0) break;
-                }
-            }
+    for (int i = 0;;) {
+        int n = str.AsSpan(i).IndexOf('\r');
+        if (n < 0) break;
+        i += n + 1;
+        if (i < str.Length && str[i] == '\n') {
+            ++i;
+            ++nCRLF;
         } else {
-            int nn = nCRLF + nCR;
-            int i = index;
-            for (;;) {
-                char c = src[i++];
-                if (c == '\r') {
-                    sb.Append(src, i0, i - i0 - 1).Append('\n');
-                    if (i < end && src[i] == '\n') ++i; // skip over the '\n' in "\r\n"
-                    i0 = i;
-                    if (--nn == 0) break;
-                }
-            }
+            ++nCR;
         }
-        if (i0 < end) sb.Append(src, i0, end - i0);
-        return sb.ToString();
-    } else {
-        return new StringBuilder(src, index, length, length).Replace('\r', '\n').ToString();
     }
+    if (nCRLF != 0) return CopyWithNormalizedNewlines(str, 0, str.Length, nCRLF);
+    return nCR == 0 ? str : str.Replace('\r', '\n');
+}
+// Returns a copy of the substring in which all newlines are normalized.
+// The substring must contain exactly nCRLF "\r\n" newlines.
+static internal string CopyWithNormalizedNewlines(string src, int index, int length, int nCRLF) {
+#if NETSTANDARD2_0
+    var chars = new char[length - nCRLF];
+    CopyWithNormalizedNewlines(src.AsSpan(index, length), chars);
+    return new string(chars);
+#else
+    return string.Create(length - nCRLF, (src, index, length), (dst, args) =>
+               CopyWithNormalizedNewlines(args.src.AsSpan(args.index, args.length), dst));
+#endif
+}
+static private void CopyWithNormalizedNewlines(ReadOnlySpan<char> src, Span<char> dst) {
+    for (;;) {
+        int i = src.IndexOf('\r');
+        if (i < 0) break;
+        src.Slice(0, i).CopyTo(dst);
+        dst[i] = '\n';
+        dst = dst.Slice(i + 1);
+        ++i;
+        if (i < src.Length && src[i] == '\n') ++i; // skip over the '\n' in "\r\n"
+        src = src.Slice(i);
+    }
+    src.CopyTo(dst);
 }
 #else
 static unsafe public string NormalizeNewlines(string str) {

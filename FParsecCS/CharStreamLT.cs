@@ -4,6 +4,7 @@
 #if LOW_TRUST
 
 using System;
+using System.Buffers;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -274,21 +275,28 @@ public class CharStream : IDisposable {
         _Line = 1;
         if (remainingBytesCount != 0) {
             int charBufferLength = encoding.GetMaxCharCount(byteBufferLength); // might throw
-            char[] charBuffer = new char[charBufferLength];
-            int stringBufferCapacity = 2*charBufferLength;
+            int bufferLength = 2*charBufferLength;
             if (remainingBytesCount > 0) {
                 try {
-                    stringBufferCapacity = encoding.GetMaxCharCount(remainingBytesCount); // might throw
+                    bufferLength = encoding.GetMaxCharCount(remainingBytesCount); // might throw
                 } catch (ArgumentOutOfRangeException) { }
             }
-            var sb = new StringBuilder(stringBufferCapacity);
+            char[] buffer = RentCharBuffer(bufferLength);
+            int charCount = 0;
             var decoder = encoding.GetDecoder();
             Debug.Assert(preambleLength < byteBufferCount);
             int byteBufferIndex = preambleLength;
             for (;;) {
+                int maxCharCount = encoding.GetMaxCharCount(byteBufferCount - byteBufferIndex);
+                if (maxCharCount > buffer.Length - charCount) {
+                    // the length of the stream is unknown, or the stream is longer than expected
+                    char[] newBuffer = RentCharBuffer(Math.Max(2*buffer.Length, checked(charCount + maxCharCount)));
+                    Array.Copy(buffer, newBuffer, charCount);
+                    ReturnCharBuffer(buffer);
+                    buffer = newBuffer;
+                }
                 try {
-                    int charBufferCount = decoder.GetChars(byteBuffer, byteBufferIndex, byteBufferCount - byteBufferIndex, charBuffer, 0, flush);
-                    sb.Append(charBuffer, 0, charBufferCount);
+                    charCount += decoder.GetChars(byteBuffer, byteBufferIndex, byteBufferCount - byteBufferIndex, buffer, charCount, flush);
                 } catch (DecoderFallbackException e) {
                     e.Data.Add("Stream.Position", streamPosition - (byteBufferCount - byteBufferIndex) + e.Index);
                     throw;
@@ -299,7 +307,8 @@ public class CharStream : IDisposable {
                 streamPosition += byteBufferCount;
                 flush = byteBufferCount == 0;
             }
-            String = sb.ToString();
+            String = new string(buffer, 0, charCount);
+            ReturnCharBuffer(buffer);
             if (!leaveOpen) stream.Dispose();
         } else {
             String = "";
@@ -311,6 +320,17 @@ public class CharStream : IDisposable {
             Idx = Int32.MinValue;
             // IndexEnd = 0
         }
+    }
+
+    // Buffers for typical source files are taken from the shared pool. Larger buffers are
+    // used too rarely to keep them alive.
+    private const int MaxPooledBufferLength = 1 << 20;
+
+    private static char[] RentCharBuffer(int minLength) {
+        return minLength <= MaxPooledBufferLength ? ArrayPool<char>.Shared.Rent(minLength) : new char[minLength];
+    }
+    private static void ReturnCharBuffer(char[] buffer) {
+        if (buffer.Length <= MaxPooledBufferLength) ArrayPool<char>.Shared.Return(buffer);
     }
 
     /// <summary>The low trust version of the CharStream class implements the IDisposable
@@ -375,6 +395,12 @@ public class CharStream : IDisposable {
         Debug.Assert(this == indexToken.CharStream);
     #endif
         return ReadFrom(idx);
+    }
+
+    // Like ReadFrom, but doesn't copy the chars. The span is only valid until the stream is used again.
+    internal ReadOnlySpan<char> PeekFrom(CharStreamIndexToken indexToken) {
+        int idx0 = indexToken.Idx;
+        return String.AsSpan(idx0, (Idx >= 0 ? Idx : IndexEnd) - idx0);
     }
 
     internal string ReadFrom(int idx0) {
@@ -626,26 +652,16 @@ public class CharStream : IDisposable {
             throw new ArgumentOutOfRangeException("bufferIndex", "bufferIndex is negative.");
         if (length < 0 || bufferIndex > buffer.Length - length)
             throw new ArgumentOutOfRangeException("length", "bufferIndex or length is out of range.");
-        if (unchecked((uint)Idx) + (uint)length < (uint)IndexEnd) {
-            for (int i = 0; i < length; ++i)
-                buffer[bufferIndex + i] = String[Idx + i];
-            if (!backtrack) {
-                Idx += length;
-                ++StateTag;
-            }
-            return length;
-        } else if (Idx >= 0) {
-            int n = IndexEnd - Idx;
-            for (int i = 0; i < n; ++i)
-                buffer[bufferIndex + i] = String[Idx + i];
-            if (!backtrack) {
-                Idx = Int32.MinValue;
-                ++StateTag;
-            }
-            return n;
-        } else {
-            return 0;
+        int idx = Idx;
+        if (idx < 0) return 0;
+        int n = Math.Min(length, IndexEnd - idx);
+        String.CopyTo(idx, buffer, bufferIndex, n);
+        if (!backtrack) {
+            idx += n;
+            Idx = idx != IndexEnd ? idx : Int32.MinValue;
+            ++StateTag;
         }
+        return n;
     }
 
     public bool Match(char ch) {
@@ -696,56 +712,57 @@ public class CharStream : IDisposable {
         return false;
     }
 
+    // Compares chars with the substring at the given index. The whole substring must lie within the String.
+    private bool EqualsAt(int idx, string chars) {
+        // most comparisons fail at the first char
+        return    chars.Length == 0
+               || (String[idx] == chars[0] && String.AsSpan(idx, chars.Length).SequenceEqual(chars.AsSpan()));
+    }
+
+    private bool EqualsCaseFoldedAt(int idx, string caseFoldedChars) {
+        return    caseFoldedChars.Length == 0
+               || (   CaseFoldTable.FoldedChars[String[idx]] == caseFoldedChars[0]
+                   && RestEqualsCaseFoldedAt(idx, caseFoldedChars));
+    }
+    private bool RestEqualsCaseFoldedAt(int idx, string caseFoldedChars) {
+        char[] cftable = CaseFoldTable.FoldedChars;
+        for (int i = 1; i < caseFoldedChars.Length; ++i)
+            if (caseFoldedChars[i] != cftable[String[idx + i]]) return false;
+        return true;
+    }
+
     public bool Match(string chars) {
-        if (unchecked((uint)Idx) + (uint)chars.Length <= (uint)IndexEnd) {
-            for (int i = 0; i < chars.Length; ++i)
-                if (chars[i] != String[Idx + i]) goto ReturnFalse;
-            return true;
-        }
+        if (unchecked((uint)Idx) + (uint)chars.Length <= (uint)IndexEnd) return EqualsAt(Idx, chars);
         return chars.Length == 0;
-    ReturnFalse:
-        return false;
     }
 
     public bool Skip(string chars) {
         int newIdx = unchecked(Idx + chars.Length);
         if (unchecked((uint)newIdx) <= (uint)IndexEnd) {
-            for (int i = 0; i < chars.Length; ++i)
-                if (chars[i] != String[Idx + i]) goto ReturnFalse;
+            if (!EqualsAt(Idx, chars)) return false;
             if (newIdx == IndexEnd) newIdx = Int32.MinValue;
             Idx = newIdx;
             ++StateTag;
             return true;
         }
         return chars.Length == 0;
-    ReturnFalse:
-        return false;
     }
 
     public bool MatchCaseFolded(string caseFoldedChars) {
-        if (unchecked((uint)Idx) + (uint)caseFoldedChars.Length <= (uint)IndexEnd) {
-            for (int i = 0; i < caseFoldedChars.Length; ++i)
-                if (caseFoldedChars[i] != CaseFoldTable.FoldedChars[String[Idx + i]]) goto ReturnFalse;
-            return true;
-        }
+        if (unchecked((uint)Idx) + (uint)caseFoldedChars.Length <= (uint)IndexEnd) return EqualsCaseFoldedAt(Idx, caseFoldedChars);
         return caseFoldedChars.Length == 0;
-    ReturnFalse:
-        return false;
     }
 
     public bool SkipCaseFolded(string caseFoldedChars) {
         int newIdx = unchecked(Idx + caseFoldedChars.Length);
         if (unchecked((uint)newIdx) <= (uint)IndexEnd) {
-            for (int i = 0; i < caseFoldedChars.Length; ++i)
-                if (caseFoldedChars[i] != CaseFoldTable.FoldedChars[String[Idx + i]]) goto ReturnFalse;
+            if (!EqualsCaseFoldedAt(Idx, caseFoldedChars)) return false;
             if (newIdx == IndexEnd) newIdx = Int32.MinValue;
             Idx = newIdx;
             ++StateTag;
             return true;
         }
         return caseFoldedChars.Length == 0;
-    ReturnFalse:
-        return false;
     }
 
     public bool Match(char[] chars, int charsIndex, int length) {
@@ -761,24 +778,34 @@ public class CharStream : IDisposable {
             throw new ArgumentOutOfRangeException("length", "charsIndex or length is out of range.");
         int newIdx = unchecked(Idx + length);
         if (unchecked((uint)newIdx) <= (uint)IndexEnd) {
-            for (int i = 0; i < length; ++i)
-                if (chars[charsIndex + i] != String[Idx + i]) goto ReturnFalse;
+            if (!String.AsSpan(Idx, length).SequenceEqual(chars.AsSpan(charsIndex, length))) return false;
             if (!backtrackEvenIfCharsMatch) {
                 if (newIdx == IndexEnd) newIdx = Int32.MinValue;
                 Idx = newIdx;
                 ++StateTag;
-                return true;
             }
             return true;
         }
         return length == 0;
-    ReturnFalse:
-        return false;
     }
 
     public Match Match(Regex regex) {
         if (Idx >= 0) return regex.Match(String, Idx, IndexEnd - Idx);
         return regex.Match("");
+    }
+
+    // Returns the string matched by the regular expression, or null if there is no match.
+    internal string MatchString(Regex regex) {
+    #if NET8_0_OR_GREATER
+        // Unlike the Match method, the enumerator doesn't allocate a Match object.
+        int idx = Idx >= 0 ? Idx : IndexEnd;
+        foreach (var match in regex.EnumerateMatches(String.AsSpan(idx, IndexEnd - idx)))
+            return String.Substring(idx + match.Index, match.Length);
+        return null;
+    #else
+        var match = Match(regex);
+        return match.Success ? match.Value : null;
+    #endif
     }
 
     public bool SkipWhitespace() {
@@ -1003,80 +1030,33 @@ ReturnFalse:
     }
 
     public void SkipRestOfLine(bool skipNewline) {
-        int idx = Idx;
-        int indexEnd = IndexEnd;
-        if (idx >= 0) {
-            for (;;) {
-                char c = String[idx];
-                if (c > '\r') {
-                    if (++idx == indexEnd) break;
-                } else if (c != '\r' && c != '\n') {
-                    if (++idx == indexEnd) break;
-                } else {
-                    if (!skipNewline) {
-                        if (idx != Idx) {
-                            Idx = idx;
-                            ++StateTag;
-                        }
-                        return;
-                    } else {
-                        ++idx;
-                        if (c == '\r' && idx != indexEnd && String[idx] == '\n') ++idx;
-                        if (idx == indexEnd) idx = Int32.MinValue;
-                        Idx = idx;
-                        RegisterNewline();
-                        return;
-                    }
-                }
-            }
-            // idx == indexEnd
-            {
-                Idx = Int32.MinValue;
-                ++StateTag;
-            }
-        }
+        SkipRestOfLineAndCount(skipNewline);
     }
 
     public string ReadRestOfLine(bool skipNewline) {
         int idx = Idx;
-        int indexEnd = IndexEnd;
-        if (idx >= 0) {
-            for (;;) {
-                char c = String[idx];
-                if (c > '\r') {
-                    if (++idx == indexEnd) break;
-                } else if (c != '\r' && c != '\n') {
-                    if (++idx == indexEnd) break;
-                } else {
-                    int idx0 = Idx;
-                    if (!skipNewline) {
-                        if (idx != idx0) {
-                            Idx = idx;
-                            ++StateTag;
-                            return String.Substring(idx0, idx - idx0);
-                        } else {
-                            return "";
-                        }
-                    } else {
-                        var skippedString = idx == idx0 ? "" : String.Substring(idx0, idx - idx0);
-                        ++idx;
-                        if (c == '\r' && idx != indexEnd && String[idx] == '\n') ++idx;
-                        if (idx == indexEnd) idx = Int32.MinValue;
-                        Idx = idx;
-                        RegisterNewline();
-                        return skippedString;
-                    }
-                }
-            }
-            // idx == indexEnd
-            {
-                int idx0 = Idx;
-                Idx = Int32.MinValue;
-                ++StateTag;
-                return String.Substring(idx0, indexEnd - idx0);
-            }
+        int length = SkipRestOfLineAndCount(skipNewline);
+        return length == 0 ? "" : String.Substring(idx, length);
+    }
+
+    // Returns the number of skipped chars before the newline.
+    private int SkipRestOfLineAndCount(bool skipNewline) {
+        int idx = Idx;
+        if (idx < 0) return 0;
+        int length = String.AsSpan(idx, IndexEnd - idx).IndexOfAny('\r', '\n');
+        if (length < 0) {
+            Idx = Int32.MinValue;
+            ++StateTag;
+            return IndexEnd - idx;
         }
-        return "";
+        if (skipNewline) {
+            Idx = idx + length;
+            SkipNewline(); // increments the StateTag
+        } else if (length != 0) {
+            Idx = idx + length;
+            ++StateTag;
+        }
+        return length;
     }
 
     public char ReadCharOrNewline() {
@@ -1100,394 +1080,246 @@ ReturnFalse:
         return EOS;
     }
 
+    // The newlines in a sequence of chars.
+    private struct Newlines {
+        // The number of newlines.
+        public int Count;
+        // The number of "\r\n" newlines.
+        public int CRLFCount;
+        // The number of "\r" newlines.
+        public int CRCount;
+        // The String index of the first char after the last newline.
+        public int LineBegin;
+    }
+
+    // Moves the stream position to idx, after the chars and newlines before idx have been skipped.
+    private void SetPosition(int idx, ref Newlines newlines) {
+        Idx = idx == IndexEnd ? Int32.MinValue : idx;
+        if (newlines.Count == 0)
+            ++StateTag;
+        else
+            RegisterNewLineBegin(newlines.LineBegin, newlines.Count);
+    }
+
+    private string GetString(int idx, int length, bool normalizeNewlines, ref Newlines newlines) {
+        return   !normalizeNewlines || (newlines.CRCount | newlines.CRLFCount) == 0
+               ? String.Substring(idx, length)
+               : Text.CopyWithNormalizedNewlines(String, idx, length, newlines.CRLFCount);
+    }
+
+    private int GetIndexAfterMaxChars(int idx, int maxChars) {
+        uint end = (uint)idx + (uint)maxChars;
+        return end > (uint)IndexEnd ? IndexEnd : (int)end;
+    }
+
+    // Adds the newlines between idx and end. No "\r\n" newline may begin before and end after these indices.
+    private void CountNewlines(int idx, int end, ref Newlines newlines) {
+        while (idx < end) {
+            int i = String.AsSpan(idx, end - idx).IndexOfAny('\r', '\n');
+            if (i < 0) break;
+            idx = SkipNewline(idx + i, ref newlines);
+        }
+    }
+
+    // Returns the index after the newline that begins at the given index.
+    private int SkipNewline(int idx, ref Newlines newlines) {
+        char c = String[idx];
+        ++idx;
+        if (c == '\r') {
+            if (idx != IndexEnd && String[idx] == '\n') {
+                ++idx;
+                ++newlines.CRLFCount;
+            } else {
+                ++newlines.CRCount;
+            }
+        }
+        newlines.LineBegin = idx;
+        ++newlines.Count;
+        return idx;
+    }
+
+    // Returns the index after the next maxCharsOrNewlines chars or newlines, or IndexEnd if there are fewer.
+    private int FindEndOfCharsOrNewlines(int maxCharsOrNewlines, out Newlines newlines) {
+        newlines = default(Newlines);
+        int idx = Idx;
+        int end = GetIndexAfterMaxChars(idx, maxCharsOrNewlines);
+        while (idx < end) {
+            int i = String.AsSpan(idx, end - idx).IndexOfAny('\r', '\n');
+            if (i < 0) return end;
+            int newlineBegin = idx + i;
+            idx = SkipNewline(newlineBegin, ref newlines);
+            if (idx - newlineBegin == 2 && end != IndexEnd) ++end; // "\r\n" is counted as one char
+        }
+        return idx;
+    }
+
     public int SkipCharsOrNewlines(int maxCharsOrNewlines) {
         if (maxCharsOrNewlines < 0) throw new ArgumentOutOfRangeException("maxCharsOrNewlines", "maxCharsOrNewlines is negative.");
-        int lineBegin = 0;
-        int lineOffset = 0;
-        int nCRLF = 0;
         int idx = Idx;
-        if (idx >= 0 && maxCharsOrNewlines > 0) {
-            uint end2 = (uint)idx + (uint)maxCharsOrNewlines;
-            int end = end2 > (uint)IndexEnd ? IndexEnd : (int)end2;
-            for (;;) {
-                if (idx >= end) break;
-                char c = String[idx];
-                ++idx;
-                if (c <= '\r') {
-                    if (c == '\r') {
-                        if (idx != IndexEnd && String[idx] == '\n') {
-                            ++idx;
-                            ++nCRLF;
-                            if (end != IndexEnd) ++end;
-                        }
-                    } else if (c != '\n') continue;
-                    lineBegin = idx;
-                    ++lineOffset;
-                }
-            }
-            int count = idx - Idx - nCRLF;
-            if (idx == IndexEnd) idx = Int32.MinValue;
-            Idx = idx;
-            if (lineOffset == 0)
-                ++StateTag;
-            else
-                RegisterNewLineBegin(lineBegin, lineOffset);
-            return count;
-        }
-        return 0;
+        if (idx < 0 || maxCharsOrNewlines == 0) return 0;
+        Newlines newlines;
+        int end = FindEndOfCharsOrNewlines(maxCharsOrNewlines, out newlines);
+        SetPosition(end, ref newlines);
+        return end - idx - newlines.CRLFCount;
     }
 
     public string ReadCharsOrNewlines(int maxCharsOrNewlines, bool normalizeNewlinesInReturnString) {
         if (maxCharsOrNewlines < 0) throw new ArgumentOutOfRangeException("maxCharsOrNewlines", "maxCharsOrNewlines is negative.");
-        int lineBegin = 0;
-        int lineOffset = 0;
-        int nCRLF = 0;
-        int nCR = 0;
         int idx = Idx;
-        int indexEnd = IndexEnd;
-        if (idx >= 0 && maxCharsOrNewlines > 0) {
-            uint end2 = (uint)idx + (uint)maxCharsOrNewlines;
-            int end = end2 > (uint)indexEnd ? indexEnd : (int)end2;
-            for (;;) {
-                if (idx >= end) break;
-                char c = String[idx];
-                ++idx;
-                if (c <= '\r') {
-                    if (c == '\r') {
-                        if (idx != indexEnd && String[idx] == '\n') {
-                            ++idx;
-                            ++nCRLF;
-                            if (end != indexEnd) ++end;
-                        } else {
-                            ++nCR;
-                        }
-                    } else if (c != '\n') continue;
-                    lineBegin = idx;
-                    ++lineOffset;
-                }
-            }
-            int idx0 = Idx;
-            int length = idx - idx0;
-            if (idx == IndexEnd) idx = Int32.MinValue;
-            Idx = idx;
-            if (lineOffset == 0) {
-                ++StateTag;
-                return String.Substring(idx0, length);
-            } else {
-                RegisterNewLineBegin(lineBegin, lineOffset);
-                return   !normalizeNewlinesInReturnString || (nCR | nCRLF) == 0
-                       ? String.Substring(idx0, length)
-                       : Text.CopyWithNormalizedNewlines(String, idx0, length, nCRLF, nCR);
-            }
-        }
-        return "";
+        if (idx < 0 || maxCharsOrNewlines == 0) return "";
+        Newlines newlines;
+        int end = FindEndOfCharsOrNewlines(maxCharsOrNewlines, out newlines);
+        SetPosition(end, ref newlines);
+        return GetString(idx, end - idx, normalizeNewlinesInReturnString, ref newlines);
     }
 
-    public int SkipCharsOrNewlinesWhile(Microsoft.FSharp.Core.FSharpFunc<char,bool> f) {
-        return SkipCharsOrNewlinesWhile(f, f);
-    }
-    public int SkipCharsOrNewlinesWhile(Microsoft.FSharp.Core.FSharpFunc<char,bool> f1, Microsoft.FSharp.Core.FSharpFunc<char,bool> f) {
-        int lineOffset = 0;
-        int nCRLF = 0;
-        int lineBegin = 0;
+    // Returns the index of the first char or newline for which f (or f1, for the first char or newline) returns false,
+    // or the index after the next maxCharsOrNewlines chars or newlines, or IndexEnd.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] // makes a measurable difference for short sequences
+    private int FindEndOfCharsOrNewlinesWhile(FSharpFunc<char,bool> f1, FSharpFunc<char,bool> f,
+                                              int maxCharsOrNewlines, out Newlines newlines) {
+        newlines = default(Newlines);
+        string str = String;
         int idx = Idx;
-        int end = IndexEnd;
-        if (idx >= 0) {
-            char c = String[idx];
-            ++idx;
-            if (c > '\r') {
-                if (!f1.Invoke(c)) goto ReturnEmpty;
-            } else if (c == '\r') {
-                if (!f1.Invoke('\n')) goto ReturnEmpty;
-                if (idx != end && String[idx] == '\n') {
-                    ++idx;
-                    ++nCRLF;
-                }
-                lineBegin = idx;
-                ++lineOffset;
-            } else {
-                if (!f1.Invoke(c)) goto ReturnEmpty;
-                if (c == '\n') {
-                    lineBegin = idx;
-                    ++lineOffset;
-                }
-            }
-            for (;;) {
-                if (idx == end) goto ReturnCount;
-                c = String[idx];
+        int end = GetIndexAfterMaxChars(idx, maxCharsOrNewlines);
+    #if NET8_0_OR_GREATER
+        if (f.GetType() == typeof(CharSetPredicate) && (object)f1 == (object)f && end == IndexEnd)
+            return FindEndOfCharsOrNewlinesWhile((CharSetPredicate)f, ref newlines);
+    #endif
+        // The code for the first char or newline is duplicated, because the JIT can then optimize the calls of f1 and f separately.
+        if (idx < end) {
+            char c = str[idx];
+            if (c > '\r' || (c != '\r' && c != '\n')) {
+                if (!f1.Invoke(c)) return idx;
                 ++idx;
-                if (c > '\r') {
-                    if (!f.Invoke(c)) break;
-                } else if (c == '\r') {
-                    if (!f.Invoke('\n')) break;
-                    if (idx != end && String[idx] == '\n') {
-                        ++idx;
-                        ++nCRLF;
-                    }
-                    lineBegin = idx;
-                    ++lineOffset;
-                } else {
-                    if (!f.Invoke(c)) break;
-                    if (c == '\n') {
-                        lineBegin = idx;
-                        ++lineOffset;
-                    }
-                }
-            }
-            --idx;
-        ReturnCount:
-            int count = idx - Idx - nCRLF;
-            if (idx == IndexEnd) idx = Int32.MinValue;
-            Idx = idx;
-            if (lineOffset == 0)
-                ++StateTag;
-            else
-                RegisterNewLineBegin(lineBegin, lineOffset);
-            return count;
-        }
-    ReturnEmpty:
-        return 0;
-    }
-
-    public string ReadCharsOrNewlinesWhile(Microsoft.FSharp.Core.FSharpFunc<char,bool> f, bool normalizeNewlines) {
-        return ReadCharsOrNewlinesWhile(f, f, normalizeNewlines);
-    }
-    public string ReadCharsOrNewlinesWhile(Microsoft.FSharp.Core.FSharpFunc<char,bool> f1, Microsoft.FSharp.Core.FSharpFunc<char,bool> f, bool normalizeNewlinesInReturnString) {
-        int lineOffset = 0;
-        int nCR = 0;
-        int nCRLF = 0;
-        int lineBegin = 0;
-        int idx = Idx;
-        int indexEnd = IndexEnd;
-        if (idx >= 0) {
-            char c = String[idx];
-            ++idx;
-            if (c > '\r') {
-                if (!f1.Invoke(c)) goto ReturnEmpty;
-            } else if (c == '\r') {
-                if (!f1.Invoke('\n')) goto ReturnEmpty;
-                if (idx != indexEnd && String[idx] == '\n') {
-                    ++idx;
-                    ++nCRLF;
-                } else {
-                    ++nCR;
-                }
-                lineBegin = idx;
-                ++lineOffset;
             } else {
-                if (!f1.Invoke(c)) goto ReturnEmpty;
-                if (c == '\n') {
-                    lineBegin = idx;
-                    ++lineOffset;
-                }
-            }
-            for (;;) {
-                if (idx == indexEnd) goto ReturnString;
-                c = String[idx];
-                ++idx;
-                if (c > '\r') {
-                    if (!f.Invoke(c)) break;
-                } else if (c == '\r') {
-                    if (!f.Invoke('\n')) break;
-                    if (idx != indexEnd && String[idx] == '\n') {
-                        ++idx;
-                        ++nCRLF;
-                    } else {
-                        ++nCR;
-                    }
-                    lineBegin = idx;
-                    ++lineOffset;
-                } else {
-                    if (!f.Invoke(c)) break;
-                    if (c == '\n') {
-                        lineBegin = idx;
-                        ++lineOffset;
-                    }
-                }
-            }
-            --idx;
-        ReturnString:
-            int idx0 = Idx;
-            int length = idx - idx0;
-            if (idx == indexEnd) idx = Int32.MinValue;
-            Idx = idx;
-            if (lineOffset == 0) {
-                ++StateTag;
-                return String.Substring(idx0, length);
-            } else {
-                RegisterNewLineBegin(lineBegin, lineOffset);
-                return !normalizeNewlinesInReturnString || (nCR | nCRLF) == 0
-                       ? String.Substring(idx0, length)
-                       : Text.CopyWithNormalizedNewlines(String, idx0, length, nCRLF, nCR);
+                if (!f1.Invoke('\n')) return idx;
+                int newlineBegin = idx;
+                idx = SkipNewline(newlineBegin, ref newlines);
+                if (idx - newlineBegin == 2 && end != IndexEnd) ++end; // "\r\n" is counted as one char
             }
         }
-    ReturnEmpty:
-        return "";
+        while (idx < end) {
+            char c = str[idx];
+            if (c > '\r' || (c != '\r' && c != '\n')) {
+                if (!f.Invoke(c)) break;
+                ++idx;
+            } else {
+                if (!f.Invoke('\n')) break;
+                int newlineBegin = idx;
+                idx = SkipNewline(newlineBegin, ref newlines);
+                if (idx - newlineBegin == 2 && end != IndexEnd) ++end;
+            }
+        }
+        return idx;
     }
 
-    public int SkipCharsOrNewlinesWhile(Microsoft.FSharp.Core.FSharpFunc<char,bool> f, int minCharsOrNewlines, int maxCharsOrNewlines) {
+#if NET8_0_OR_GREATER
+    private int FindEndOfCharsOrNewlinesWhile(CharSetPredicate f, ref Newlines newlines) {
+        int idx = Idx;
+        int end = idx + f.CountAcceptedChars(String.AsSpan(idx, IndexEnd - idx));
+        if (f.AcceptsNewlines) CountNewlines(idx, end, ref newlines);
+        return end;
+    }
+#endif
+
+    public int SkipCharsOrNewlinesWhile(FSharpFunc<char,bool> f) {
+        return SkipCharsOrNewlinesWhile(f, f, 0, Int32.MaxValue);
+    }
+    public int SkipCharsOrNewlinesWhile(FSharpFunc<char,bool> f1, FSharpFunc<char,bool> f) {
+        return SkipCharsOrNewlinesWhile(f1, f, 0, Int32.MaxValue);
+    }
+    public int SkipCharsOrNewlinesWhile(FSharpFunc<char,bool> f, int minCharsOrNewlines, int maxCharsOrNewlines) {
         return SkipCharsOrNewlinesWhile(f, f, minCharsOrNewlines, maxCharsOrNewlines);
     }
-    public int SkipCharsOrNewlinesWhile(Microsoft.FSharp.Core.FSharpFunc<char,bool> f1, Microsoft.FSharp.Core.FSharpFunc<char,bool> f, int minCharsOrNewlines, int maxCharsOrNewlines) {
+    public int SkipCharsOrNewlinesWhile(FSharpFunc<char,bool> f1, FSharpFunc<char,bool> f, int minCharsOrNewlines, int maxCharsOrNewlines) {
         if (maxCharsOrNewlines < 0) throw new ArgumentOutOfRangeException("maxCharsOrNewlines", "maxCharsOrNewlines is negative.");
-        int lineBegin = 0;
-        int lineOffset = 0;
-        int nCRLF = 0;
         int idx = Idx;
-        int indexEnd = IndexEnd;
-        if (idx >= 0 && maxCharsOrNewlines > 0) {
-            uint end2 = (uint)idx + (uint)maxCharsOrNewlines;
-            int end = end2 > (uint)indexEnd ? indexEnd : (int)end2;
-            char c = String[idx];
-            ++idx;
-            if (c > '\r') {
-                if (!f1.Invoke(c)) goto ReturnEmpty;
-            } else if (c == '\r') {
-                if (!f1.Invoke('\n')) goto ReturnEmpty;
-                if (idx != indexEnd && String[idx] == '\n') {
-                    ++idx;
-                    ++nCRLF;
-                    if (end != indexEnd) ++end;
-                }
-                lineBegin = idx;
-                ++lineOffset;
-            } else {
-                if (!f1.Invoke(c)) goto ReturnEmpty;
-                if (c == '\n') {
-                    lineBegin = idx;
-                    ++lineOffset;
-                }
-            }
-            for (;;) {
-                if (idx >= end) goto ReturnCount;
-                c = String[idx];
-                ++idx;
-                if (c > '\r') {
-                    if (!f.Invoke(c)) break;
-                } else if (c == '\r') {
-                    if (!f.Invoke('\n')) break;
-                    if (idx != indexEnd && String[idx] == '\n') {
-                        ++idx;
-                        ++nCRLF;
-                        if (end != indexEnd) ++end;
-                    }
-                    lineBegin = idx;
-                    ++lineOffset;
-                } else {
-                    if (!f.Invoke(c)) break;
-                    if (c == '\n') {
-                        lineBegin = idx;
-                        ++lineOffset;
-                    }
-                }
-            }
-            --idx;
-        ReturnCount:
-            int count = idx - Idx - nCRLF;
-            if (count >= minCharsOrNewlines) {
-                if (idx == indexEnd) idx = Int32.MinValue;
-                Idx = idx;
-                if (lineOffset == 0)
-                    ++StateTag;
-                else
-                    RegisterNewLineBegin(lineBegin, lineOffset);
-                return count;
-            }
-        }
-    ReturnEmpty:
-        return 0;
+        if (idx < 0) return 0;
+        Newlines newlines;
+        int end = FindEndOfCharsOrNewlinesWhile(f1, f, maxCharsOrNewlines, out newlines);
+        int count = end - idx - newlines.CRLFCount;
+        if (count == 0 || count < minCharsOrNewlines) return 0;
+        SetPosition(end, ref newlines);
+        return count;
     }
 
-    public string ReadCharsOrNewlinesWhile(Microsoft.FSharp.Core.FSharpFunc<char,bool> f, int minCharsOrNewlines, int maxCharsOrNewlines, bool normalizeNewlinesInReturnString) {
+    public string ReadCharsOrNewlinesWhile(FSharpFunc<char,bool> f, bool normalizeNewlines) {
+        return ReadCharsOrNewlinesWhile(f, f, 0, Int32.MaxValue, normalizeNewlines);
+    }
+    public string ReadCharsOrNewlinesWhile(FSharpFunc<char,bool> f1, FSharpFunc<char,bool> f, bool normalizeNewlinesInReturnString) {
+        return ReadCharsOrNewlinesWhile(f1, f, 0, Int32.MaxValue, normalizeNewlinesInReturnString);
+    }
+    public string ReadCharsOrNewlinesWhile(FSharpFunc<char,bool> f, int minCharsOrNewlines, int maxCharsOrNewlines, bool normalizeNewlinesInReturnString) {
         return ReadCharsOrNewlinesWhile(f, f, minCharsOrNewlines, maxCharsOrNewlines, normalizeNewlinesInReturnString);
     }
-    public string ReadCharsOrNewlinesWhile(Microsoft.FSharp.Core.FSharpFunc<char,bool> f1, Microsoft.FSharp.Core.FSharpFunc<char,bool> f, int minCharsOrNewlines, int maxCharsOrNewlines, bool normalizeNewlinesInReturnString) {
+    public string ReadCharsOrNewlinesWhile(FSharpFunc<char,bool> f1, FSharpFunc<char,bool> f, int minCharsOrNewlines, int maxCharsOrNewlines, bool normalizeNewlinesInReturnString) {
         if (maxCharsOrNewlines < 0) throw new ArgumentOutOfRangeException("maxCharsOrNewlines", "maxCharsOrNewlines is negative.");
-        int lineBegin = 0;
-        int lineOffset = 0;
-        int nCRLF = 0;
-        int nCR = 0;
         int idx = Idx;
-        int indexEnd = IndexEnd;
-        if (idx >= 0 && maxCharsOrNewlines > 0) {
-            uint end2 = (uint)idx + (uint)maxCharsOrNewlines;
-            int end = end2 > (uint)indexEnd ? indexEnd : (int)end2;
-            char c = String[idx];
-            ++idx;
-            if (c > '\r') {
-                if (!f1.Invoke(c)) goto ReturnEmpty;
-            } else if (c == '\r') {
-                if (!f1.Invoke('\n')) goto ReturnEmpty;
-                if (idx != indexEnd && String[idx] == '\n') {
-                    ++idx;
-                    ++nCRLF;
-                    if (end != indexEnd) ++end;
-                } else {
-                    ++nCR;
-                }
-                lineBegin = idx;
-                ++lineOffset;
-            } else {
-                if (!f1.Invoke(c)) goto ReturnEmpty;
-                if (c == '\n') {
-                    lineBegin = idx;
-                    ++lineOffset;
-                }
-            }
-            for (;;) {
-                if (idx >= end) goto ReturnString;
-                c = String[idx];
-                ++idx;
-                if (c > '\r') {
-                    if (!f.Invoke(c)) break;
-                } else if (c == '\r') {
-                    if (!f.Invoke('\n')) break;
-                    if (idx != indexEnd && String[idx] == '\n') {
-                        ++idx;
-                        ++nCRLF;
-                        if (end != indexEnd) ++end;
-                    } else {
-                        ++nCR;
-                    }
-                    lineBegin = idx;
-                    ++lineOffset;
-                } else {
-                    if (!f.Invoke(c)) break;
-                    if (c == '\n') {
-                        lineBegin = idx;
-                        ++lineOffset;
-                    }
-                }
-            }
-            --idx;
-        ReturnString:
-            int idx0 = Idx;
-            int length = idx - idx0;
-            if (length - nCRLF >= minCharsOrNewlines) {
-                if (idx == indexEnd) idx = Int32.MinValue;
-                Idx = idx;
-                if (lineOffset == 0) {
-                    ++StateTag;
-                    return String.Substring(idx0, length);
-                } else {
-                    RegisterNewLineBegin(lineBegin, lineOffset);
-                    return !normalizeNewlinesInReturnString || (nCR | nCRLF) == 0
-                           ? String.Substring(idx0, length)
-                           : Text.CopyWithNormalizedNewlines(String, idx0, length, nCRLF, nCR);
-                }
-            }
-        }
-    ReturnEmpty:
-        return "";
+        if (idx < 0) return "";
+        Newlines newlines;
+        int end = FindEndOfCharsOrNewlinesWhile(f1, f, maxCharsOrNewlines, out newlines);
+        int count = end - idx - newlines.CRLFCount;
+        if (count == 0 || count < minCharsOrNewlines) return "";
+        SetPosition(end, ref newlines);
+        return GetString(idx, end - idx, normalizeNewlinesInReturnString, ref newlines);
     }
 
-    private static bool RestOfStringEquals(string str1, int str1Index, string str2) {
-        for (int i1 = str1Index + 1, i2 = 1; i2 < str2.Length; ++i1, ++i2) {
-            if (str1[i1] != str2[i2]) goto ReturnFalse;
+    // Returns the index of the first occurrence of str within the next maxCharsOrNewlines chars or newlines,
+    // or the index after these chars and newlines if str can't be found.
+    private int FindString(string str, int maxCharsOrNewlines, out bool foundString, out Newlines newlines) {
+        newlines = default(Newlines);
+        int idx0 = Idx;
+        // Every newline consists of at most two UTF-16 chars.
+        int searchEnd = (int)Math.Min(idx0 + 2*(long)maxCharsOrNewlines + str.Length, IndexEnd);
+        for (int idx = idx0;;) {
+            int i = String.AsSpan(idx, searchEnd - idx).IndexOf(str.AsSpan());
+            if (i < 0) break;
+            idx += i;
+            if (str[0] == '\n' && idx != idx0 && String[idx - 1] == '\r') {
+                // The string can't begin in the middle of a "\r\n" newline.
+                ++idx;
+                continue;
+            }
+            CountNewlines(idx0, idx, ref newlines);
+            if (idx - idx0 - newlines.CRLFCount > maxCharsOrNewlines) break;
+            foundString = true;
+            return idx;
         }
-        return true;
-    ReturnFalse:
-        return false;
+        foundString = false;
+        return FindEndOfCharsOrNewlines(maxCharsOrNewlines, out newlines);
+    }
+
+    public int SkipCharsOrNewlinesUntilString(string str, int maxCharsOrNewlines, out bool foundString) {
+        if (str.Length == 0) throw new ArgumentException("The string argument is empty.");
+        if (maxCharsOrNewlines < 0) throw new ArgumentOutOfRangeException("maxCharsOrNewlines", "maxCharsOrNewlines is negative.");
+        int idx = Idx;
+        if (idx < 0) {
+            foundString = false;
+            return 0;
+        }
+        Newlines newlines;
+        int end = FindString(str, maxCharsOrNewlines, out foundString, out newlines);
+        if (end == idx) return 0;
+        SetPosition(end, ref newlines);
+        return end - idx - newlines.CRLFCount;
+    }
+
+    public int SkipCharsOrNewlinesUntilString(string str, int maxCharsOrNewlines, bool normalizeNewlinesInOutString, out string skippedCharsIfStringFoundOtherwiseNull) {
+        if (maxCharsOrNewlines < 0) throw new ArgumentOutOfRangeException("maxCharsOrNewlines", "maxCharsOrNewlines is negative.");
+        if (str.Length == 0) throw new ArgumentException("The string argument is empty.");
+        int idx = Idx;
+        if (idx < 0) {
+            skippedCharsIfStringFoundOtherwiseNull = null;
+            return 0;
+        }
+        bool foundString;
+        Newlines newlines;
+        int end = FindString(str, maxCharsOrNewlines, out foundString, out newlines);
+        skippedCharsIfStringFoundOtherwiseNull = foundString ? GetString(idx, end - idx, normalizeNewlinesInOutString, ref newlines) : null;
+        if (end == idx) return 0;
+        SetPosition(end, ref newlines);
+        return end - idx - newlines.CRLFCount;
     }
 
     private static bool RestOfStringEqualsCI(string str1, int str1Index, string cfStr2) {
@@ -1498,143 +1330,6 @@ ReturnFalse:
         return true;
     ReturnFalse:
         return false;
-    }
-
-    public int SkipCharsOrNewlinesUntilString(string str, int maxCharsOrNewlines, out bool foundString) {
-        if (str.Length == 0) throw new ArgumentException("The string argument is empty.");
-        if (maxCharsOrNewlines < 0) throw new ArgumentOutOfRangeException("maxCharsOrNewlines", "maxCharsOrNewlines is negative.");
-        // The .NET 64-bit JIT emits inefficient code in the loop if we declare first as as char variable.
-        int first = str[0];
-        int lineBegin = 0;
-        int lineOffset = 0;
-        int nCRLF = 0;
-        int idx = Idx;
-        int indexEnd = IndexEnd;
-        int end1 = indexEnd - str.Length;
-        if (idx >= 0) {
-            uint end2 = (uint)idx + (uint)maxCharsOrNewlines;
-            int end = end2 > (uint)indexEnd ? indexEnd : (int)end2;
-            for (;;) {
-                if (idx < end) {
-                    char c = String[idx];
-                    if (c != first) {
-                        ++idx;
-                        if (c > '\r' || c == '\t') continue;
-                    } else {
-                        if (idx <= end1 && RestOfStringEquals(String, idx, str)) {
-                            foundString = true;
-                            break;
-                        }
-                        ++idx;
-                        if (c > '\r') continue;
-                    }
-                    if (c == '\r') {
-                        if (idx != indexEnd && String[idx] == '\n') {
-                            ++idx;
-                            ++nCRLF;
-                            if (end != indexEnd) ++end;
-                        }
-                    } else if (c != '\n') continue;
-                    lineBegin = idx;
-                    ++lineOffset;
-                } else {
-                    foundString = idx <= end1 && String[idx] == first && RestOfStringEquals(String, idx, str);
-                    break;
-                }
-            }
-            if (idx != Idx) {
-                int count = idx - Idx - nCRLF;
-                if (idx == indexEnd) idx = Int32.MinValue;
-                Idx = idx;
-                if (lineOffset == 0)
-                    ++StateTag;
-                else
-                    RegisterNewLineBegin(lineBegin, lineOffset);
-                return count;
-            }
-        } else {
-            foundString = false;
-        }
-        return 0;
-    }
-
-    public int SkipCharsOrNewlinesUntilString(string str, int maxCharsOrNewlines, bool normalizeNewlinesInOutString, out string skippedCharsIfStringFoundOtherwiseNull) {
-        if (maxCharsOrNewlines < 0) throw new ArgumentOutOfRangeException("maxCharsOrNewlines", "maxCharsOrNewlines is negative.");
-        if (str.Length == 0) throw new ArgumentException("The string argument is empty.");
-        // The .NET 64-bit JIT emits inefficient code in the loop if we declare first as as char variable.
-        int first = str[0];
-        int lineBegin = 0;
-        int lineOffset = 0;
-        int nCRLF = 0;
-        int nCR = 0;
-        int idx = Idx;
-        int end1 = IndexEnd - str.Length;
-        if (idx >= 0) {
-            uint end2 = (uint)idx + (uint)maxCharsOrNewlines;
-            int end = end2 > (uint)IndexEnd ? IndexEnd : (int)end2;
-            for (;;) {
-                if (idx < end) {
-                    char c = String[idx];
-                    if (c != first) {
-                        ++idx;
-                        if (c > '\r' || c == '\t') continue;
-                    } else {
-                        if (idx <= end1 && RestOfStringEquals(String, idx, str)) break;
-                        ++idx;
-                        if (c > '\r') continue;
-                    }
-                    if (c == '\r') {
-                        if (idx != IndexEnd && String[idx] == '\n') {
-                            ++idx;
-                            ++nCRLF;
-                            if (end != IndexEnd) ++end;
-                        } else {
-                            ++nCR;
-                        }
-                    } else if (c != '\n') continue;
-                    lineBegin = idx;
-                    ++lineOffset;
-                } else {
-                    if (idx <= end1 && String[idx] == first && RestOfStringEquals(String, idx, str)) break;
-                    // string not found
-                    skippedCharsIfStringFoundOtherwiseNull = null;
-                    if (idx != Idx) {
-                        int count = idx - Idx - nCRLF;
-                        if (idx == IndexEnd) idx = Int32.MinValue;
-                        Idx = idx;
-                        if (lineOffset == 0)
-                            ++StateTag;
-                        else
-                            RegisterNewLineBegin(lineBegin, lineOffset);
-                        return count;
-                    }
-                    return 0;
-                }
-            }
-            // found string
-            int idx0 = Idx;
-            int length = idx - idx0;
-            if (length != 0) {
-                Idx = idx;
-                if (lineOffset == 0) {
-                    ++StateTag;
-                    skippedCharsIfStringFoundOtherwiseNull = String.Substring(idx0, length);
-                    return length;
-                } else {
-                    RegisterNewLineBegin(lineBegin, lineOffset);
-                    skippedCharsIfStringFoundOtherwiseNull =
-                        !normalizeNewlinesInOutString || (nCR | nCRLF) == 0
-                        ? String.Substring(idx0, length)
-                        : Text.CopyWithNormalizedNewlines(String, idx0, length, nCRLF, nCR);
-                    return length - nCRLF;
-                }
-            } else {
-                skippedCharsIfStringFoundOtherwiseNull = "";
-            }
-        } else {
-            skippedCharsIfStringFoundOtherwiseNull = null;
-        }
-        return 0;
     }
 
     public int SkipCharsOrNewlinesUntilCaseFoldedString(string caseFoldedString, int maxCharsOrNewlines, out bool foundString) {
@@ -1763,7 +1458,7 @@ ReturnFalse:
                     skippedCharsIfStringFoundOtherwiseNull =
                         !normalizeNewlinesInOutString || (nCR | nCRLF) == 0
                         ? String.Substring(idx0, length)
-                        : Text.CopyWithNormalizedNewlines(String, idx0, length, nCRLF, nCR);
+                        : Text.CopyWithNormalizedNewlines(String, idx0, length, nCRLF);
                     return length - nCRLF;
                 }
             } else {

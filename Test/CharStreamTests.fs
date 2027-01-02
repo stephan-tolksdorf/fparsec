@@ -6,6 +6,7 @@ module FParsec.Test.CharStreamTests
 #nowarn "9" // "Uses of this construct may result in the generation of unverifiable .NET IL code."
 #nowarn "51" // "The address-of operator may result in non-verifiable code."
 
+open System
 open System.Text
 open System.Text.RegularExpressions
 
@@ -2300,6 +2301,138 @@ let SkipCharsOrNewlinesUntilString() =
                    check strToNotFind2 System.Int32.MaxValue false
 
 
+/// Compares the methods that skip or read multiple chars with loops that skip a single char or newline at a time.
+/// The other tests mostly use short strings, but the Low-Trust version searches long strings with vectorized methods.
+let testLongCharSequences() =
+    let rnd = Random(20221101)
+    let pick (xs: 'a[]) = xs[rnd.Next xs.Length]
+
+    let randomString() =
+        let alphabet = pick [| "ab"; "aB \t"; "a\u0085\u2028b" |]
+        let newlineDensity = pick [| 0.0; 0.01; 0.1; 0.5 |]
+        let sb = StringBuilder()
+        for _ in 1 .. rnd.Next 300 do
+            if rnd.NextDouble() < newlineDensity then sb.Append(pick [| "\n"; "\r"; "\r\n" |]) |> ignore
+            else sb.Append(alphabet[rnd.Next alphabet.Length]) |> ignore
+        sb.ToString()
+
+    let predicates : (char -> bool)[] =
+        [| isAnyOf "a"; isAnyOf "ab"; isAnyOf "aB \t\n"; isAnyOf "ab\r"; isAnyOf "\n"
+           isNoneOf "b"; isNoneOf "b\n"; isNoneOf "\t"; isNoneOf "\r"; isNoneOf ""
+           (fun c -> c <> 'b'); (fun c -> c <> '\n') |]
+
+    let normalize (str: string) = str.Replace("\r\n", "\n").Replace('\r', '\n')
+
+    for _ in 1 .. 5000 do
+        let str = randomString()
+        use stream = new CharStream<unit>(str, 0, str.Length)
+        use refStream = new CharStream<unit>(str, 0, str.Length)
+
+        let skipOneByOne maxCount (condition: int -> bool) =
+            let mutable count = 0
+            while count < maxCount && not refStream.IsEndOfStream && condition count do
+                refStream.ReadCharOrNewline() |> ignore
+                count <- count + 1
+            count
+
+        let check (f: string -> unit) =
+            let index0 = int64 (rnd.Next(str.Length + 1))
+            stream.Seek(index0)
+            refStream.Seek(index0)
+            let tag = stream.StateTag
+            let skipped = f str[int index0..]
+            stream.Index |> Equal refStream.Index
+            stream.Line |> Equal refStream.Line
+            stream.LineBegin |> Equal refStream.LineBegin
+            int (stream.StateTag - tag) |> Equal (if stream.Index <> index0 then 1 else 0)
+
+        let skipNewline, normalizeNewlines = rnd.Next 2 = 0, rnd.Next 2 = 0
+        let max = pick [| Int32.MaxValue; rnd.Next 300; rnd.Next 10; 0 |]
+        let min = pick [| 0; rnd.Next 5 |]
+        let f1, f = pick predicates, pick predicates
+        let skippedString (rest: string) =
+            let skipped = rest.Substring(0, rest.Length - (str.Length - int refStream.Index))
+            if normalizeNewlines then normalize skipped else skipped
+
+        check (fun rest ->
+            let count = skipOneByOne Int32.MaxValue (fun _ -> refStream.Peek() <> '\n' && refStream.Peek() <> '\r')
+            if skipNewline then refStream.SkipNewline() |> ignore
+            if rnd.Next 2 = 0 then stream.SkipRestOfLine(skipNewline)
+            else stream.ReadRestOfLine(skipNewline) |> Equal (rest.Substring(0, count)))
+
+        check (fun rest ->
+            let count = skipOneByOne max (fun _ -> true)
+            if rnd.Next 2 = 0 then stream.SkipCharsOrNewlines(max) |> Equal count
+            else stream.ReadCharsOrNewlines(max, normalizeNewlines) |> Equal (skippedString rest))
+
+        let checkWhile f1 f min max skip read =
+            check (fun rest ->
+                let index0 = refStream.Index
+                let line, lineBegin = refStream.Line, refStream.LineBegin
+                let mutable count =
+                    skipOneByOne max (fun i ->
+                        let c = refStream.Peek()
+                        (if i = 0 then f1 else f) (if c = '\r' then '\n' else c))
+                if count < min then
+                    count <- 0
+                    refStream.Seek(index0)
+                    refStream.SetLine_WithoutCheckAndWithoutIncrementingTheStateTag(line)
+                    refStream.SetLineBegin_WithoutCheckAndWithoutIncrementingTheStateTag(lineBegin)
+                if rnd.Next 2 = 0 then skip() |> Equal count
+                else read() |> Equal (skippedString rest))
+
+        checkWhile f f 0 Int32.MaxValue
+            (fun () -> stream.SkipCharsOrNewlinesWhile(f))
+            (fun () -> stream.ReadCharsOrNewlinesWhile(f, normalizeNewlines))
+        checkWhile f1 f 0 Int32.MaxValue
+            (fun () -> stream.SkipCharsOrNewlinesWhile(f1, f))
+            (fun () -> stream.ReadCharsOrNewlinesWhile(f1, f, normalizeNewlines))
+        checkWhile f f min max
+            (fun () -> stream.SkipCharsOrNewlinesWhile(f, min, max))
+            (fun () -> stream.ReadCharsOrNewlinesWhile(f, min, max, normalizeNewlines))
+        checkWhile f1 f min max
+            (fun () -> stream.SkipCharsOrNewlinesWhile(f1, f, min, max))
+            (fun () -> stream.ReadCharsOrNewlinesWhile(f1, f, min, max, normalizeNewlines))
+
+        let strToFind =
+            let i = rnd.Next(str.Length + 1)
+            let substring = str.Substring(i, Math.Min(rnd.Next 4, str.Length - i))
+            if substring <> "" then substring else pick [| "\n"; "\na"; "\r"; "ab"; "\r\n" |]
+        let refStreamIsAt (chars: string) = String.CompareOrdinal(str, int refStream.Index, chars, 0, chars.Length) = 0
+        check (fun rest ->
+            let count = skipOneByOne max (fun _ -> not (refStreamIsAt strToFind))
+            let isFound = refStreamIsAt strToFind
+            if rnd.Next 2 = 0 then
+                let mutable found = false
+                stream.SkipCharsOrNewlinesUntilString(strToFind, max, &found) |> Equal count
+                found |> Equal isFound
+            else
+                let mutable skipped = null
+                stream.SkipCharsOrNewlinesUntilString(strToFind, max, normalizeNewlines, &skipped) |> Equal count
+                skipped |> Equal (if isFound then skippedString rest else null))
+
+        check (fun rest ->
+            let chars = match rest.Substring(0, rnd.Next(rest.Length + 1)) + pick [| ""; ""; "a" |] with
+                        | "" -> "a"
+                        | chars -> chars
+            let isMatch = refStreamIsAt chars
+            if isMatch then refStream.Seek(refStream.Index + int64 chars.Length)
+            stream.Match(chars) |> Equal isMatch
+            stream.Skip(chars) |> Equal isMatch)
+
+    for _ in 1 .. 1000 do
+        let str = randomString()
+        FParsec.Text.NormalizeNewlines(str) |> Equal (normalize str)
+
+/// The size of the buffer for the decoded chars can't be determined in advance if the length of the stream is unknown.
+let testLongNonSeekableStreams() =
+    let str = String(Array.init 5000 (fun i -> char (0x20 + 7*i%0x1000)))
+    for encoding in [ Encoding.UTF8; Encoding.Unicode; Encoding.UTF32 ] do
+        use stream = createMultiBlockTestStream (new NonSeekableMemoryStream(encoding.GetBytes(str))) encoding
+        stream.Read(str.Length) |> Equal str
+        stream.IsEndOfStream |> True
+
+
 let testCreateSubstream() =
 
     let test (stream: CharStream<_>) =
@@ -2498,5 +2631,7 @@ let run() =
     testSkipRestOfLine()
     testSkipCharsOrNewlines()
     SkipCharsOrNewlinesUntilString()
+    testLongCharSequences()
+    testLongNonSeekableStreams()
     testCreateSubstream()
     testTwoChars()

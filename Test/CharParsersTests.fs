@@ -3,6 +3,7 @@
 
 module FParsec.Test.CharParsersTests
 
+open System
 open System.Text.RegularExpressions
 
 open FParsec
@@ -89,6 +90,28 @@ let testAnyNoneOf() =
     skipAnyOf "1"  |> RError "2" 0 (Errors.ExpectedAnyCharIn("1"))
     skipNoneOf "1" |> RError "1" 0 (Errors.ExpectedAnyCharNotIn("1"))
     skipNoneOf "1" |> ROk "2" 1 ()
+
+let testIsAnyOf() =
+    for chars in [ ""; "1"; "12"; "\n"; "\r"; "1\r\n\uffff"; "abcdefghijklmnop\u0085\u2028" ] do
+        let isAny, isNone = isAnyOf chars, isNoneOf chars
+        for i in 0 .. 0xffff do
+            let c = char i
+            let isContained = chars.IndexOf(c) >= 0
+            isAny c |> Equal isContained
+            isNone c |> Equal (not isContained)
+    // other sequences of chars
+    isAnyOf ['1'; '2'] '2' |> True
+    isNoneOf (Set.ofList ['1'; '2']) '2' |> False
+#if LOW_TRUST
+    // The CharStream methods only recognize a CharSetPredicate if the F# compiler doesn't wrap it in another function.
+    (box (isAnyOf "1")).GetType()  |> Equal typeof<CharSetPredicate>
+    (box (isNoneOf "1")).GetType() |> Equal typeof<CharSetPredicate>
+#endif
+    // newlines are normalized before they are passed to the predicate
+    manySatisfy (isAnyOf "1\n")  |> ROkNL "1\r\n\r1\n2\n" 6 "1\n\n1\n"
+    manySatisfy (isAnyOf "1\r")  |> ROk   "11\r\n" 2 "11"
+    manySatisfy (isNoneOf "1\n") |> ROk   "22\r\n" 2 "22"
+    manySatisfy (isNoneOf "1\r") |> ROkNL "2\r\n\r2\n1" 6 "2\n\n2\n"
 
 //#nowarn "44" // "This construct is deprecated."
 
@@ -565,6 +588,28 @@ let testMany() =
     try stringsSepBy (preturn "1") (preturn ";") stream |> ignore; Fail()
     with :? System.InvalidOperationException  -> ()
 
+
+/// The buffers for the chars of these strings must grow while the strings are parsed.
+let testLongStrings() =
+    for n in [ 1 .. 10 ] @ [ 62 .. 66 ] @ [ 126 .. 130 ] @ [ 254 .. 258 ] @ [ 1000 ] do
+        let str = String(Array.init n (fun i -> char (int '0' + i%10)))
+        let pdigit = manyMinMaxSatisfyL 1 1 isDigit "digit"
+
+        manyChars digit           |> ROkE   str        n       str Errors.ExpectedDecimalDigit
+        many1Chars digit          |> ROkE   str        n       str Errors.ExpectedDecimalDigit
+        manyChars (digit .>> eof) |> RError (str + ".") 1 (Errors.ExpectedEndOfInput)
+        manyCharsTill digit (skipChar '.')  |> ROk    (str + ".") (n + 1) str
+        many1CharsTill digit (skipChar '.') |> ROk    (str + ".") (n + 1) str
+        manyCharsTill digit (skipChar '.')  |> RError (str + "a") n (mergeErrors (expectedString ".") Errors.ExpectedDecimalDigit)
+
+        manyStrings pdigit  |> ROkE str n str (expected "digit")
+        many1Strings pdigit |> ROkE str n str (expected "digit")
+        manyStrings (pdigit |>> fun s -> String.replicate 100 s) |> ROkE str n (String.collect (fun c -> String(c, 100)) str) (expected "digit")
+
+        let separatedStr = String.Join(",", str.ToCharArray())
+        stringsSepBy pdigit (pstring ",")  |> ROkE   separatedStr (2*n - 1) separatedStr (expectedString ",")
+        stringsSepBy1 pdigit (pstring ",") |> ROkE   separatedStr (2*n - 1) separatedStr (expectedString ",")
+        stringsSepBy pdigit (pstring ",")  |> RError (separatedStr + ",") (2*n) (expected "digit")
 
 let testSkipToString() =
     charsTillString "abc" false System.Int32.MaxValue |> RError "abbab" 5 (Errors.CouldNotFindString("abc"))
@@ -1311,11 +1356,13 @@ let testUserStateParsers() =
 let run() =
     testCharParsers()
     testAnyNoneOf()
+    testIsAnyOf()
     testSpecialCharParsers()
     testStringParsers()
     testIdentifier()
     testManySatisfy()
     testMany()
+    testLongStrings()
     testSkipToString()
     testNumberParsers()
     testFollowedBy()

@@ -169,12 +169,30 @@ val octal: Parser<char,'u>
 
 // predicate functions corresponding to the above parsers
 
-/// `isAnyOf str` returns a predicate function.
-/// When this predicate function is applied to a char, it returns `true` if and only if the char is contained in `str`.
+/// <summary><c>isAnyOf str</c> returns a predicate function.
+/// When this predicate function is applied to a char, it returns <c>true</c> if and only if the char is contained in <c>str</c>.
+/// Is hidden by <see cref="M:FParsec.CharParsers.CharSetPredicates.isAnyOf``1(``0)"/>.</summary>
 val isAnyOf: seq<char> -> (char -> bool)
-/// `isNoneOf str` returns a predicate function.
-/// When this predicate function is applied to a char, it returns `true` if and only if the char is not contained in `str`.
+/// <summary><c>isNoneOf str</c> returns a predicate function.
+/// When this predicate function is applied to a char, it returns <c>true</c> if and only if the char is not contained in <c>str</c>.
+/// Is hidden by <see cref="M:FParsec.CharParsers.CharSetPredicates.isNoneOf``1(``0)"/>.</summary>
 val isNoneOf: seq<char> -> (char -> bool)
+
+/// <summary>The functions in this module replace the functions with the same names in <see cref="T:FParsec.CharParsers"/>,
+/// which only still exist because already compiled programs may refer to them.</summary>
+[<AutoOpen>]
+module CharSetPredicates =
+    /// <summary><c>isAnyOf str</c> returns a predicate function.
+    /// When this predicate function is applied to a char, it returns <c>true</c> if and only if the char is contained in <c>str</c>.
+    /// Parsers like <see cref="M:FParsec.CharParsers.manySatisfy``1(Microsoft.FSharp.Core.FSharpFunc{System.Char,System.Boolean})"/> parse long sequences much faster if they are called with this
+    /// predicate function itself and not with another function that calls it.</summary>
+    val isAnyOf: #seq<char> -> (char -> bool)
+    /// <summary><c>isNoneOf str</c> returns a predicate function.
+    /// When this predicate function is applied to a char, it returns <c>true</c> if and only if the char is not contained in <c>str</c>.
+    /// Parsers like <see cref="M:FParsec.CharParsers.manySatisfy``1(Microsoft.FSharp.Core.FSharpFunc{System.Char,System.Boolean})"/> parse long sequences much faster if they are called with this
+    /// predicate function itself and not with another function that calls it.</summary>
+    val isNoneOf: #seq<char> -> (char -> bool)
+
 /// Returns `true` for any char in the range 'A' - 'Z' and `false` for all other chars.
 val inline isAsciiUpper:    char -> bool
 /// Returns `true` for any char in the range 'a' - 'z' and `false` for all other chars.
